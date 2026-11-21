@@ -119,14 +119,25 @@
     el('button', { c: 'nova-tbtn', 'data-tab': 'settings', t: 'Settings' }),
   ]);
 
+  // Click names, indexed by MouseEvent.button (0 = left, 1 = middle, 2 = right)
+  var CLICK_NAMES = ['Left', 'Middle', 'Right'];
+  var CLICK_BUTTONS = [1, 4, 2]; // MouseEvent.buttons bitmask for each button
+
   // Reactive state management tracking keys and assignments independently
   var st = {
     ac: 0,
     ms: 100,
-    acKey: 'Backquote', // AutoClicker operational execution toggle keybind
+    // AutoClicker key slots: each slot = one key + one click type. A click type can only be used by one slot.
+    acSlots: [
+      { key: 'Backquote', btn: 0 },
+      { key: '', btn: 2 },
+      { key: '', btn: 1 }
+    ],
+    acBtn: 0,              // click type the AutoClicker is currently using (0 left, 1 middle, 2 right)
     acHideKey: 'Digit3',   // Toggle visibility on AutoClicker macro options screen
     hubKey: 'Digit1',      // Toggle framework main control dashboard visibility
     aiKey: 'Digit2',       // Interactive dynamic panel chatbot assistant toggle keybind
+    fb: false,             // Show floating buttons on computer (like mobile)
     currentRecording: null, // Tracks which functional element is binding a key
     id: 0,
     x: 0,
@@ -143,7 +154,7 @@
 
   // ----- Saved settings (localStorage of the site Nova runs on) -----
   var SETKEY = 'novascriptin:settings';
-  var KEY_NAMES = ['acKey', 'acHideKey', 'hubKey', 'aiKey'];
+  var KEY_NAMES = ['acHideKey', 'hubKey', 'aiKey'];
   var XS_K = ['color', 'style', 'size', 'thick', 'gap', 'op', 'outline'];
   var CC_K = ['style', 'color', 'size', 'op', 'smooth', 'press', 'hide', 'emoji'];
   var TS_K = ['text', 'speed', 'rate', 'notice', 'fix', 'enter'];
@@ -160,12 +171,30 @@
     return o;
   };
   if (savedSet.keys) KEY_NAMES.forEach(function (k) { if (typeof savedSet.keys[k] === 'string') st[k] = savedSet.keys[k]; });
+  // Restore AutoClicker slots (or migrate the old single AutoClicker key into slot 1)
+  (function () {
+    var ok = false;
+    if (Array.isArray(savedSet.acSlots) && savedSet.acSlots.length === 3) {
+      var tmp = [], seen = {};
+      ok = savedSet.acSlots.every(function (s) {
+        if (!s || typeof s.key !== 'string' || (s.btn !== 0 && s.btn !== 1 && s.btn !== 2) || seen[s.btn]) return false;
+        seen[s.btn] = 1;
+        tmp.push({ key: s.key, btn: s.btn });
+        return true;
+      });
+      if (ok) st.acSlots = tmp;
+    }
+    if (!ok && savedSet.keys && typeof savedSet.keys.acKey === 'string') st.acSlots[0].key = savedSet.keys.acKey;
+  })();
+  st.fb = savedSet.fb === true;
   var saveT = 0;
   var saveNow = function () {
     clearTimeout(saveT);
     try {
       window.localStorage.setItem(SETKEY, JSON.stringify({
         keys: pickKeys(st, KEY_NAMES),
+        acSlots: st.acSlots.map(function (s) { return { key: s.key, btn: s.btn }; }),
+        fb: !!st.fb,
         dark: !!$('tg-dark').checked,
         tb: !!$('tg-tb').checked,
         xs: pickKeys(xs, XS_K),
@@ -199,10 +228,35 @@
   };
 
   // Keybind buttons (shown in each script's settings popup)
-  var btnAcKey = el('button', { c: 'nova-kbtn', t: bindLabel(st.acKey) });
   var btnAcHideKey = el('button', { c: 'nova-kbtn', t: bindLabel(st.acHideKey) });
   var btnHubKey = el('button', { c: 'nova-kbtn', t: bindLabel(st.hubKey) });
   var btnAiKey = el('button', { c: 'nova-kbtn', t: bindLabel(st.aiKey) });
+
+  // AutoClicker key slots: [click type dropdown] + [keybind button]
+  var mkClickSelect = function () {
+    return el('select', { c: 'nova-select' }, [
+      el('option', { value: '0', t: 'Left click' }),
+      el('option', { value: '2', t: 'Right click' }),
+      el('option', { value: '1', t: 'Middle click' }),
+    ]);
+  };
+  var acSlotUi = [0, 1, 2].map(function (i) {
+    var sel = mkClickSelect();
+    sel.value = String(st.acSlots[i].btn);
+    var btn = el('button', { c: 'nova-kbtn', t: bindLabel(st.acSlots[i].key) });
+    return { sel: sel, btn: btn };
+  });
+
+  // Hub keybind has its own card in Settings (separate from the transparent buttons switch)
+  var hubKeyCard = el('div', { c: 'nova-card' }, [
+    el('div', { c: 'nova-ctop' }, [
+      el('div', 0, [
+        el('h4', { t: 'Hub Keybind' }),
+        el('p', { t: 'Show / hide the hub window. Click the button, then press a key or mouse button. Click it again to disable. If off, a small "hub" button appears so you can still open it.' })
+      ])
+    ]),
+    el('div', { c: 'nova-extra', style: 'margin-top:10px;' }, [btnHubKey])
+  ]);
 
   var sTab = el('div', { id: 'tab-scripts', c: 'nova-sec active' }, [
     card('AutoClicker', 'Toggle overlay dashboard panel', 'tg-ac', 'ac-lbl'),
@@ -245,6 +299,8 @@
   var stTab = el('div', { id: 'tab-settings', c: 'nova-sec' }, [
     card('Dark Mode', 'Switch neumorphic theme', 'tg-dark'),
     card('Transparent Buttons', 'Floating buttons are see-through (on) or solid (off)', 'tg-tb'),
+    card('Show Floating Buttons', 'Show HUB / CLICK / PANEL / AI buttons on screen like mobile (computer only)', 'tg-fb'),
+    hubKeyCard,
   ]);
 
   var bodyWrap = el('div', { c: 'nova-body' }, [sTab, pTab, stTab]);
@@ -262,15 +318,23 @@
       style: 'font-size:11px;color:#e53e3e;font-weight:800',
       t: 'OFF',
     }),
+    acMin = el('button', { c: 'nova-min', t: '-' }),
     acHdr = el('div', { c: 'nova-hdr' }, [
       el('span', { c: 'nova-ttl', style: 'font-size:14.5px', t: 'AutoClicker' }),
-      acStatE,
+      el('div', { c: 'nova-hbtns' }, [acStatE, acMin]),
     ]);
+
+  var acBtnSel = mkClickSelect();
+  acBtnSel.value = String(st.acBtn);
 
   var acBody = el('div', { c: 'nova-grid' }, [
     el('div', { c: 'nova-col' }, [
       el('label', { t: 'Interval (ms)' }),
       el('input', { type: 'number', id: 'in-ms', c: 'nova-in', value: '100', min: '10' }),
+    ]),
+    el('div', { c: 'nova-col' }, [
+      el('label', { t: 'Click' }),
+      acBtnSel,
     ])
   ]);
 
@@ -292,7 +356,11 @@
   shadow.appendChild(ovl);
 
   // Chatbot Assistant Layout Setup
-  var aiHdr = el('div', { c: 'nova-hdr' }, [el('span', { c: 'nova-ttl', style: 'font-size:14.5px', t: 'Groq Chatbot' })]);
+  var aiMin = el('button', { c: 'nova-min', t: '-' });
+  var aiHdr = el('div', { c: 'nova-hdr' }, [
+    el('span', { c: 'nova-ttl', style: 'font-size:14.5px', t: 'Groq Chatbot' }),
+    el('div', { c: 'nova-hbtns' }, [aiMin])
+  ]);
   var aiModelSelect = el('select', { id: 'sel-ai-model', c: 'nova-select' }, [el('option', { value: 'loading', t: 'Fetching models...' })]);
   var aiChatArea = el('div', { c: 'ai-chat-area' });
   var aiInput = el('input', { type: 'text', c: 'nova-in', placeholder: 'Ask AI...' });
@@ -391,35 +459,12 @@
       .catch(function () {});
   })(arguments.callee);
 
-  // Helper handling active record updates on elements
-  var setupKeybindButton = function(btn, stateKey, fallbackLabel) {
-    btn.onclick = function(e) {
-      e.stopPropagation();
-      if (st.currentRecording === btn) {
-        // Double click/press active slot to clear and completely disable the layout parameter
-        st[stateKey] = '';
-        btn.textContent = 'DISABLED';
-        btn.classList.remove('recording');
-        st.currentRecording = null;
-        showToast(fallbackLabel + ' keybind unassigned and completely disabled.');
-        upd();
-        saveSettings();
-        return;
-      }
-      if (st.currentRecording) {
-        st.currentRecording.classList.remove('recording');
-      }
-      st.currentRecording = btn;
-      btn.classList.add('recording');
-      btn.textContent = 'PRESS KEY / MOUSE';
-      showToast('Press any key (LShift, RShift too) or a mouse button (middle, right, back, forward). Click the button again to disable.');
-    };
+  // Message shown when a window is hidden with its "-" button
+  var hideNote = function (fabLabel, key) {
+    if (isTouch || st.fb) showToast('Tap the ' + fabLabel + ' button to reopen');
+    else if (key) showToast('Press ' + bindLabel(key) + ' to unhide');
+    else showToast('Switch the script off and on again to reopen');
   };
-
-  setupKeybindButton(btnAcKey, 'acKey', 'AutoClicker');
-  setupKeybindButton(btnAcHideKey, 'acHideKey', 'AutoClicker Panel');
-  setupKeybindButton(btnHubKey, 'hubKey', 'Hub Window');
-  setupKeybindButton(btnAiKey, 'aiKey', 'Chatbot Panel');
 
   var rz = 0, rx = 0, ry = 0, rw = 0, rh = 0;
   res.onpointerdown = function (e) {
@@ -507,7 +552,10 @@
     lbl = $('ac-lbl');
 
   var upd = function () {
-    lbl.textContent = 'Toggle overlay dashboard panel' + (isTouch ? ' | Drag the red target, tap CLICK' : ' | Key: ' + (st.acKey ? bindLabel(st.acKey) : 'NONE')) + ' | No iframe support';
+    var parts = st.acSlots.filter(function (s) { return s.key; }).map(function (s) {
+      return CLICK_NAMES[s.btn] + ': ' + bindLabel(s.key);
+    });
+    lbl.textContent = 'Toggle overlay dashboard panel' + (isTouch ? ' | Drag the red target, tap CLICK' : ' | Keys: ' + (parts.length ? parts.join(', ') : 'NONE')) + ' | No iframe support';
     if (syncHubGhost) syncHubGhost();
   };
   upd();
@@ -580,6 +628,7 @@
         return;
       }
       if (data && data.element) {
+        var bt = st.acBtn; // 0 left, 1 middle, 2 right
         try {
           var evtProps = {
             bubbles: true,
@@ -587,11 +636,12 @@
             view: data.win,
             clientX: data.cx,
             clientY: data.cy,
+            button: bt,
+            buttons: CLICK_BUTTONS[bt],
           };
 
           var mDown = new data.win.MouseEvent('mousedown', evtProps);
           var mUp = new data.win.MouseEvent('mouseup', evtProps);
-          var clickEvt = new data.win.MouseEvent('click', evtProps);
 
           if (isTouch && data.win.PointerEvent) {
             data.element.dispatchEvent(new data.win.PointerEvent('pointerdown', evtProps));
@@ -599,13 +649,17 @@
           }
           data.element.dispatchEvent(mDown);
           data.element.dispatchEvent(mUp);
-          data.element.dispatchEvent(clickEvt);
 
-          if (typeof data.element.click === 'function') {
-            data.element.click();
+          if (bt === 0) {
+            data.element.dispatchEvent(new data.win.MouseEvent('click', evtProps));
+            if (typeof data.element.click === 'function') data.element.click();
+          } else if (bt === 1) {
+            data.element.dispatchEvent(new data.win.MouseEvent('auxclick', evtProps));
+          } else {
+            data.element.dispatchEvent(new data.win.MouseEvent('contextmenu', evtProps));
           }
         } catch (e) {
-          data.element.click();
+          if (st.acBtn === 0) data.element.click();
         }
       }
     }, st.ms);
@@ -614,7 +668,7 @@
   var setAc = function (v) {
     if (destroyed && v) return;
     st.ac = v;
-    acStatE.textContent = v ? 'ON' : 'OFF';
+    acStatE.textContent = v ? 'ON (' + CLICK_NAMES[st.acBtn] + ')' : 'OFF';
     acStatE.style.color = v ? '#48bb78' : '#e53e3e';
     if (acFab) acFab.classList.toggle('on', !!v);
     if (v) start();
@@ -632,16 +686,29 @@
     e.target.value = st.ms;
     if (st.ac) start();
   };
+  // Click type dropdown inside the AutoClicker panel (also used by the CLICK button)
+  acBtnSel.onchange = function () {
+    st.acBtn = parseInt(acBtnSel.value, 10) || 0;
+    if (st.ac) setAc(1);
+  };
 
   $('nova-min').onclick = function () {
     hub.style.display = 'none';
-    if (isTouch) {
+    if (isTouch || st.fb) {
       showToast('Tap the HUB button to reopen');
     } else if (st.hubKey) {
       showToast('Press ' + bindLabel(st.hubKey) + ' to unhide display dashboard');
     } else {
       showToast('Click the hub button to reopen');
     }
+  };
+  acMin.onclick = function () {
+    acOvl.style.display = 'none';
+    hideNote('PANEL', st.acHideKey);
+  };
+  aiMin.onclick = function () {
+    aiOvl.style.display = 'none';
+    hideNote('AI', st.aiKey);
   };
 
   var appendAiMsg = function (text, type) {
@@ -801,12 +868,93 @@
     }
   };
 
+  // ───────────────────────── Keybinds ─────────────────────────
+  // Each entry: a button, a label, get/set for its key code, and what it does when pressed.
+  // Pressing a keybind whose script is switched off silently does nothing.
   var KEYS = [
-    { k: 'acKey', btn: btnAcKey, label: 'AutoClicker' },
-    { k: 'acHideKey', btn: btnAcHideKey, label: 'AutoClicker panel' },
-    { k: 'hubKey', btn: btnHubKey, label: 'Hub window' },
-    { k: 'aiKey', btn: btnAiKey, label: 'Chatbot panel' },
+    {
+      btn: btnAcHideKey, label: 'AutoClicker panel',
+      get: function () { return st.acHideKey; }, set: function (c) { st.acHideKey = c; },
+      act: function () {
+        if (!tgAc.checked) return;
+        acOvl.style.display = acOvl.style.display === 'none' ? 'block' : 'none';
+      }
+    },
+    {
+      btn: btnHubKey, label: 'Hub window',
+      get: function () { return st.hubKey; }, set: function (c) { st.hubKey = c; },
+      act: function () { hub.style.display = hub.style.display === 'none' ? 'flex' : 'none'; }
+    },
+    {
+      btn: btnAiKey, label: 'Chatbot panel',
+      get: function () { return st.aiKey; }, set: function (c) { st.aiKey = c; },
+      act: function () {
+        if (!$('tg-ai').checked) return;
+        aiOvl.style.display = aiOvl.style.display === 'none' ? 'flex' : 'none';
+      }
+    }
   ];
+  acSlotUi.forEach(function (u, i) {
+    KEYS.push({
+      btn: u.btn, label: 'AutoClicker slot ' + (i + 1),
+      get: function () { return st.acSlots[i].key; }, set: function (c) { st.acSlots[i].key = c; },
+      act: function () {
+        if (!tgAc.checked) return;
+        var b = st.acSlots[i].btn;
+        if (st.ac && st.acBtn === b) {
+          setAc(0);
+        } else {
+          st.acBtn = b;
+          acBtnSel.value = String(b);
+          setAc(1);
+        }
+      }
+    });
+    // Click type dropdown: a click type can only belong to one slot
+    u.sel.onchange = function () {
+      var v = parseInt(u.sel.value, 10);
+      for (var j = 0; j < st.acSlots.length; j++) {
+        if (j !== i && st.acSlots[j].btn === v) {
+          u.sel.value = String(st.acSlots[i].btn);
+          showToast(CLICK_NAMES[v] + ' click is already assigned to another slot.');
+          return;
+        }
+      }
+      st.acSlots[i].btn = v;
+      upd();
+      saveSettings();
+    };
+  });
+
+  // Helper handling active record updates on elements
+  var setupKeybindButton = function (item) {
+    var btn = item.btn;
+    btn.onclick = function (e) {
+      e.stopPropagation();
+      if (st.currentRecording === btn) {
+        // Click the recording slot again to clear and completely disable it
+        item.set('');
+        btn.textContent = 'DISABLED';
+        btn.classList.remove('recording');
+        st.currentRecording = null;
+        showToast(item.label + ' keybind unassigned and completely disabled.');
+        upd();
+        saveSettings();
+        return;
+      }
+      if (st.currentRecording) {
+        st.currentRecording.classList.remove('recording');
+        // put the old button's label back
+        var old = KEYS.filter(function (k) { return k.btn === st.currentRecording; })[0];
+        if (old) st.currentRecording.textContent = bindLabel(old.get());
+      }
+      st.currentRecording = btn;
+      btn.classList.add('recording');
+      btn.textContent = 'PRESS KEY / MOUSE';
+      showToast('Press any key (LShift, RShift too) or a mouse button (middle, right, back, forward). Click the button again to disable.');
+    };
+  };
+  KEYS.forEach(setupKeybindButton);
 
   // Called when a key / mouse button is pressed while a keybind button is waiting
   var setBinding = function (code) {
@@ -814,40 +962,29 @@
     var item = KEYS.filter(function (i) { return i.btn === rec; })[0];
     if (!item) return;
     for (var i = 0; i < KEYS.length; i++) {
-      if (KEYS[i] !== item && st[KEYS[i].k] === code) {
+      if (KEYS[i] !== item && KEYS[i].get() === code) {
         showToast('Key conflict! That button is currently bound elsewhere.');
         return;
       }
     }
-    st[item.k] = code;
+    item.set(code);
     item.btn.textContent = bindLabel(code);
     rec.classList.remove('recording');
     st.currentRecording = null;
-    if (item.k === 'acKey') upd();
-    if (item.k === 'hubKey' && syncHubGhost) syncHubGhost();
+    upd();
     showToast('Successfully bound action to ' + bindLabel(code));
     saveSettings();
   };
 
   // Which keybind does this key code / mouse button belong to?
   var bindHit = function (code) {
-    for (var i = 0; i < KEYS.length; i++) if (st[KEYS[i].k] && st[KEYS[i].k] === code) return KEYS[i].k;
+    if (!code) return null;
+    for (var i = 0; i < KEYS.length; i++) if (KEYS[i].get() === code) return KEYS[i];
     return null;
   };
 
-  var fireBind = function (which) {
-    if (which === 'acKey') {
-      if (tgAc.checked) setAc(!st.ac);
-      else showToast('Turn on AutoClicker in Scripts first.');
-    } else if (which === 'acHideKey') {
-      if (tgAc.checked) acOvl.style.display = acOvl.style.display === 'none' ? 'block' : 'none';
-      else showToast('Turn on AutoClicker in Scripts first.');
-    } else if (which === 'hubKey') {
-      hub.style.display = hub.style.display === 'none' ? 'flex' : 'none';
-    } else if (which === 'aiKey') {
-      if ($('tg-ai').checked) aiOvl.style.display = aiOvl.style.display === 'none' ? 'flex' : 'none';
-      else showToast('Enable the Groq Chatbot switch inside Scripts panel first.');
-    }
+  var fireBind = function (item) {
+    item.act();
   };
 
   var typingInPage = function () {
@@ -947,8 +1084,6 @@
   // alone (they show whatever is behind them). Dark text gets lightened,
   // light borders get darkened. Elements with background images/gradients
   // are left untouched. Every change is saved so it can be fully undone.
-// ───────────────────────── Smart Dark Mode ─────────────────────────
-// ───────────────────────── Smart Dark Mode ─────────────────────────
 var dm = { on: 0, token: 0, saved: new Map(), obs: null, sweep: 0 };
 var DM_SKIP = { SCRIPT:1, STYLE:1, LINK:1, META:1, HEAD:1, TITLE:1, NOSCRIPT:1, IMG:1, VIDEO:1, CANVAS:1, PICTURE:1, IFRAME:1, SOURCE:1, BR:1 };
 var SVG_NS = 'http://www.w3.org/2000/svg';
@@ -1056,7 +1191,7 @@ var dmCompute = function (e) {
     }
     if (bg && bg.a > 0.02) out.push(['background-color', dmBg(bg)]);
   } else if (bg && bg.a > 0.02) {
-    // NEW FIX: If it's transparent (alpha < 0.5), force it to be an opaque dark color
+    // If it's transparent (alpha < 0.5), force it to be an opaque dark color
     if (bg.a < 0.5) {
       out.push(['background-color', '#1e2229']);
     } else {
@@ -2053,7 +2188,7 @@ $('tg-fdark').onchange = function (e) {
   $('tg-tb').addEventListener('change', applyGhost);
   $('tg-tb').addEventListener('change', saveSettings);
 
-  // Floating button: drag to move, tap to trigger (used on touch devices, and for the hub ghost button on desktop)
+  // Floating button: drag to move, tap to trigger (used for the on-screen buttons and the hub ghost button)
   var mkFab = function (label, top, onTap) {
     var b = el('div', { c: 'nova-box nova-fab dark', t: label });
     b.style.left = Math.max(0, window.innerWidth - 60) + 'px';
@@ -2086,7 +2221,7 @@ $('tg-fdark').onchange = function (e) {
     return b;
   };
 
-  // Transparent "hub" button on desktop when the hub keybind is turned off
+  // Transparent "hub" button on desktop when the hub keybind is turned off (and floating buttons are off)
   var hubGhost = null;
   if (!isTouch) {
     hubGhost = mkFab('hub', 12, function () {
@@ -2095,7 +2230,7 @@ $('tg-fdark').onchange = function (e) {
     hubGhost.style.left = '12px';
   }
   syncHubGhost = function () {
-    if (hubGhost) hubGhost.style.display = st.hubKey ? 'none' : 'flex';
+    if (hubGhost) hubGhost.style.display = (!st.hubKey && !st.fb) ? 'flex' : 'none';
   };
   syncHubGhost();
 
@@ -2426,11 +2561,20 @@ $('tg-fdark').onchange = function (e) {
     return el('p', { c: 'nova-hint', t: 'Click the button, then press a key (LShift, RShift, any key) or a mouse button (middle, right, back, forward). Click it again to disable.' + (extra || '') });
   };
   var acPop = mkPop('AutoClicker Settings');
-  [keyHint(), keyRow('Start / stop clicking', btnAcKey), keyRow('Show / hide AutoClicker panel', btnAcHideKey)].forEach(function (n) { acPop.body.appendChild(n); });
+  acPop.body.appendChild(keyHint(' Each slot is one click type + one key. A click type can only be used in one slot.'));
+  acSlotUi.forEach(function (u, i) {
+    u.sel.style.flex = '0 0 46%';
+    u.sel.style.width = 'auto';
+    u.btn.style.flex = '1';
+    u.btn.style.width = 'auto';
+    acPop.body.appendChild(el('div', { c: 'nova-col', style: 'margin-bottom:10px' }, [
+      el('label', { t: 'Start / stop clicking (slot ' + (i + 1) + ')' }),
+      el('div', { style: 'display:flex;gap:6px' }, [u.sel, u.btn])
+    ]));
+  });
+  acPop.body.appendChild(keyRow('Show / hide AutoClicker panel', btnAcHideKey));
   var aiPop = mkPop('Chatbot Settings');
   [keyHint(), keyRow('Show / hide chatbot window', btnAiKey)].forEach(function (n) { aiPop.body.appendChild(n); });
-  var tbPop = mkPop('Buttons & Hub Settings');
-  [keyHint(' If the hub key is off, a transparent "hub" button appears so you can still open the hub.'), keyRow('Show / hide hub window', btnHubKey)].forEach(function (n) { tbPop.body.appendChild(n); });
 
   // Gear button on a card = same as right-clicking its switch
   var addGear = function (id, open) {
@@ -2450,15 +2594,53 @@ $('tg-fdark').onchange = function (e) {
     else openPop(curPop, pt);
   });
   if (!isTouch) { // keybinds only matter with a keyboard / mouse
-    [['tg-ac', acPop], ['tg-ai', aiPop], ['tg-tb', tbPop]].forEach(function (p) {
+    [['tg-ac', acPop], ['tg-ai', aiPop]].forEach(function (p) {
       addGear(p[0], function (pt) { openPop(p[1], pt); });
       $(p[0]).parentNode.oncontextmenu = function (e) { e.preventDefault(); openPop(p[1], e); };
     });
   }
 
-  // ───────────────────────── Mobile: floating buttons, touch target, long-press ─────────────────────────
+  // ───────────────────────── Floating buttons (always on mobile, optional on computer) ─────────────────────────
+  acFab = mkFab('CLICK', 120, function () {
+    if (tgAc.checked) setAc(!st.ac);
+    else showToast('Turn on AutoClicker in Scripts first.');
+  });
+  var acpFab = mkFab('PANEL', 176, function () {
+    acOvl.style.display = acOvl.style.display === 'none' ? 'block' : 'none';
+  });
+  var hubFab = mkFab('HUB', 232, function () {
+    hub.style.display = hub.style.display === 'none' ? 'flex' : 'none';
+  });
+  var aiFab = mkFab('AI', 288, function () {
+    aiOvl.style.display = aiOvl.style.display === 'none' ? 'flex' : 'none';
+  });
+
+  // Buttons only show when their feature is on
+  syncFabs = function () {
+    var on = isTouch || st.fb;
+    var acShow = on && tgAc.checked ? 'flex' : 'none';
+    hubFab.style.display = on ? 'flex' : 'none';
+    acFab.style.display = acShow;
+    acpFab.style.display = acShow;
+    aiFab.style.display = on && $('tg-ai').checked ? 'flex' : 'none';
+    if (tgt) tgt.style.display = tgAc.checked ? 'block' : 'none'; // red target is touch-only
+    syncHubGhost();
+  };
+  tgAc.addEventListener('change', syncFabs);
+  $('tg-ai').addEventListener('change', syncFabs);
+
+  // Settings toggle: show the floating buttons on computer too
+  $('tg-fb').checked = !!st.fb;
+  $('tg-fb').onchange = function (e) {
+    st.fb = e.target.checked;
+    syncFabs();
+    saveSettings();
+  };
+
   if (isTouch) {
-    // Keybinds don't apply on touch: hide those cards, add a toggle for the floating buttons
+    // Keybind / on-screen-button settings don't apply on touch
+    hubKeyCard.style.display = 'none';
+    $('tg-fb').closest('.nova-card').style.display = 'none';
 
     // "Right-click" wording -> "Long-press"
     hub.querySelectorAll('.nova-card p').forEach(function (p) {
@@ -2471,39 +2653,6 @@ $('tg-fdark').onchange = function (e) {
     tgt.style.left = Math.round(window.innerWidth / 2 - 22) + 'px';
     tgt.style.top = Math.round(window.innerHeight / 2 - 22) + 'px';
     drag(tgt, tgt);
-
-    acFab = mkFab('CLICK', 120, function () {
-      if (tgAc.checked) setAc(!st.ac);
-      else showToast('Turn on AutoClicker in Scripts first.');
-    });
-    var acpFab = mkFab('PANEL', 176, function () {
-      acOvl.style.display = acOvl.style.display === 'none' ? 'block' : 'none';
-    });
-    var hubFab = mkFab('HUB', 232, function () {
-      hub.style.display = hub.style.display === 'none' ? 'flex' : 'none';
-    });
-    var aiFab = mkFab('AI', 288, function () {
-      aiOvl.style.display = aiOvl.style.display === 'none' ? 'flex' : 'none';
-    });
-
-    // Buttons only show when their feature is on
-    syncFabs = function () {
-      var on = true;
-      var acShow = on && tgAc.checked ? 'flex' : 'none';
-      hubFab.style.display = on ? 'flex' : 'none';
-      acFab.style.display = acShow;
-      acpFab.style.display = acShow;
-      aiFab.style.display = on && $('tg-ai').checked ? 'flex' : 'none';
-      tgt.style.display = tgAc.checked ? 'block' : 'none';
-    };
-    tgAc.addEventListener('change', syncFabs);
-    $('tg-ai').addEventListener('change', syncFabs);
-    syncFabs();
-
-    // Dark theme toggle also themes the buttons
-    $('tg-dark').addEventListener('change', function (e) {
-      [acFab, acpFab, hubFab, aiFab].forEach(function (x) { x.classList.toggle('dark', e.target.checked); });
-    });
 
     // Long-press a switch = right-click (opens its settings)
     var longPress = function (sw, pop) {
@@ -2537,6 +2686,7 @@ $('tg-fdark').onchange = function (e) {
     longPress($('tg-xh').parentNode, xsPop);
     longPress($('tg-ty').parentNode, tsPop);
   }
+  syncFabs();
 
   // Wire toggles to features
   ['unl', 'pw', 'rm', 'hl', 'zoom', 'css', 'scroll', 'clk', 'note', 'xh', 'ty', 'ab', 'pop', 'cur', 'tmr', 'scr'].forEach(function (k) {
@@ -2579,7 +2729,7 @@ $('tg-fdark').onchange = function (e) {
   });
 
   $('tg-dark').onchange = function (e) {
-    [hub, ovl, acOvl, toast, aiOvl, clk, noteOvl, xsPop.p, tsPop.p, curPop.p, tmrOvl, scOvl, cfmBox, hubGhost, acPop.p, aiPop.p, tbPop.p].forEach(function (x) {
+    [hub, ovl, acOvl, toast, aiOvl, clk, noteOvl, xsPop.p, tsPop.p, curPop.p, tmrOvl, scOvl, cfmBox, hubGhost, acPop.p, aiPop.p, acFab, acpFab, hubFab, aiFab].forEach(function (x) {
       if (x) x.classList.toggle('dark', e.target.checked);
     });
     saveSettings();
