@@ -116,6 +116,7 @@
   var tabs = el('div', { c: 'nova-tabs' }, [
     el('button', { c: 'nova-tbtn active', 'data-tab': 'scripts', t: 'Scripts' }),
     el('button', { c: 'nova-tbtn', 'data-tab': 'page', t: 'Page' }),
+    el('button', { c: 'nova-tbtn', 'data-tab': 'minecraft', t: 'Minecraft' }),
     el('button', { c: 'nova-tbtn', 'data-tab': 'settings', t: 'Settings' }),
   ]);
 
@@ -137,6 +138,8 @@
     acHideKey: 'Digit3',   // Toggle visibility on AutoClicker macro options screen
     hubKey: 'Digit1',      // Toggle framework main control dashboard visibility
     aiKey: 'Digit2',       // Interactive dynamic panel chatbot assistant toggle keybind
+    cpvpKey: '',           // Crystal PvP macro run/cancel keybind
+    anchorKey: '',         // Anchor respawn sequence keybind
     fb: false,             // Show floating buttons on computer (like mobile)
     currentRecording: null, // Tracks which functional element is binding a key
     id: 0,
@@ -154,10 +157,11 @@
 
   // ----- Saved settings (localStorage of the site Nova runs on) -----
   var SETKEY = 'novascriptin:settings';
-  var KEY_NAMES = ['acHideKey', 'hubKey', 'aiKey'];
+  var KEY_NAMES = ['acHideKey', 'hubKey', 'aiKey', 'cpvpKey', 'anchorKey'];
   var XS_K = ['color', 'style', 'size', 'thick', 'gap', 'op', 'outline'];
   var CC_K = ['style', 'color', 'size', 'op', 'smooth', 'press', 'hide', 'emoji'];
   var TS_K = ['text', 'speed', 'rate', 'notice', 'fix', 'enter'];
+  var MC_K = ['aSlot', 'gSlot', 'clicks', 'delay', 'aPlaceDelay', 'oSlot', 'cSlot', 'oWait', 'cDelay'];
   var savedSet = (function () {
     try { return JSON.parse(window.localStorage.getItem(SETKEY)) || {}; } catch (e) { return {}; }
   })();
@@ -171,6 +175,11 @@
     return o;
   };
   if (savedSet.keys) KEY_NAMES.forEach(function (k) { if (typeof savedSet.keys[k] === 'string') st[k] = savedSet.keys[k]; });
+  // Minecraft macro settings:
+  // Anchor Respawn: hotbar slots, right clicks on glowstone, general step delay (ms), post-anchor placement delay (ms)
+  // Crystal PvP: obsidian slot, crystal slot, wait after placing obsidian (ms), delay between click steps (ms)
+  var mc = { aSlot: 1, gSlot: 2, clicks: 5, delay: 50, aPlaceDelay: 50, oSlot: 3, cSlot: 4, oWait: 50, cDelay: 25 };
+  mergeSaved(mc, savedSet.mc, MC_K);
   // Restore AutoClicker slots (or migrate the old single AutoClicker key into slot 1)
   (function () {
     var ok = false;
@@ -200,6 +209,7 @@
         xs: pickKeys(xs, XS_K),
         cc: pickKeys(cc, CC_K),
         ts: pickKeys(ts, TS_K),
+        mc: pickKeys(mc, MC_K),
         tog: {
           st: !!$('tg-st').checked,
           clk: !!$('tg-clk').checked,
@@ -231,6 +241,8 @@
   var btnAcHideKey = el('button', { c: 'nova-kbtn', t: bindLabel(st.acHideKey) });
   var btnHubKey = el('button', { c: 'nova-kbtn', t: bindLabel(st.hubKey) });
   var btnAiKey = el('button', { c: 'nova-kbtn', t: bindLabel(st.aiKey) });
+  var btnCpvpKey = el('button', { c: 'nova-kbtn', t: bindLabel(st.cpvpKey) });
+  var btnAnchorKey = el('button', { c: 'nova-kbtn', t: bindLabel(st.anchorKey) });
 
   // AutoClicker key slots: [click type dropdown] + [keybind button]
   var mkClickSelect = function () {
@@ -296,6 +308,45 @@
     ]),
   ]);
 
+  // Number field for the Minecraft macro cards
+  var mkNum = function (label, key, min, max) {
+    var i = el('input', { type: 'number', c: 'nova-in', value: String(mc[key]), min: String(min), max: String(max) });
+    i.onkeydown = function (e) { e.stopPropagation(); };
+    i.onkeyup = function (e) { e.stopPropagation(); };
+    i.onchange = function () {
+      var v = parseInt(i.value, 10);
+      if (isNaN(v)) v = mc[key];
+      v = Math.max(min, Math.min(max, v));
+      mc[key] = v;
+      i.value = String(v);
+      saveSettings();
+    };
+    return el('div', { c: 'nova-col', style: 'margin-bottom:8px' }, [el('label', { t: label }), i]);
+  };
+  var mkKeyLbl = function (t) {
+    return el('label', { t: t, style: 'display:block;font-size:11px;font-weight:600;margin-bottom:5px;color:var(--sub)' });
+  };
+
+  var mTab = el('div', { id: 'tab-minecraft', c: 'nova-sec' }, [
+    card('Crystal PvP Macro', 'Obsidian slot, place obsidian, wait, crystal slot, then 10x right + left click | Switch enables it, keybind runs it (repeatable)', 'tg-cpvp', 'cpvp-lbl', [
+      mkNum('Obsidian slot (1-9)', 'oSlot', 1, 9),
+      mkNum('Crystal slot (1-9)', 'cSlot', 1, 9),
+      mkNum('Wait after placing obsidian (ms)', 'oWait', 0, 2000),
+      mkNum('Delay between click steps (ms)', 'cDelay', 1, 1000),
+      mkKeyLbl('Run keybind'),
+      btnCpvpKey,
+    ]),
+    card('Anchor Respawn', 'Anchor slot, right click, wait after anchor, glowstone slot, right click x times | Switch enables it, keybind runs it (press again to cancel)', 'tg-anchor', 'anchor-lbl', [
+      mkNum('Anchor slot (1-9)', 'aSlot', 1, 9),
+      mkNum('Glowstone slot (1-9)', 'gSlot', 1, 9),
+      mkNum('Right clicks on glowstone', 'clicks', 1, 20),
+      mkNum('Delay after placing anchor (ms)', 'aPlaceDelay', 0, 2000),
+      mkNum('Delay between other steps (ms)', 'delay', 0, 1000),
+      mkKeyLbl('Run keybind'),
+      btnAnchorKey,
+    ]),
+  ]);
+
   var stTab = el('div', { id: 'tab-settings', c: 'nova-sec' }, [
     card('Dark Mode', 'Switch neumorphic theme', 'tg-dark'),
     card('Transparent Buttons', 'Floating buttons are see-through (on) or solid (off)', 'tg-tb'),
@@ -303,7 +354,7 @@
     hubKeyCard,
   ]);
 
-  var bodyWrap = el('div', { c: 'nova-body' }, [sTab, pTab, stTab]);
+  var bodyWrap = el('div', { c: 'nova-body' }, [sTab, pTab, mTab, stTab]);
   var res = el('div', { id: 'nova-res' });
   var hub = el(
     'div',
@@ -869,6 +920,9 @@
   };
 
   // ───────────────────────── Keybinds ─────────────────────────
+  // Keybind actions for the Minecraft scripts (kept out of `feat` so destroying the UI can't trigger them)
+  var act = {};
+
   // Each entry: a button, a label, get/set for its key code, and what it does when pressed.
   // Pressing a keybind whose script is switched off silently does nothing.
   var KEYS = [
@@ -891,6 +945,22 @@
       act: function () {
         if (!$('tg-ai').checked) return;
         aiOvl.style.display = aiOvl.style.display === 'none' ? 'flex' : 'none';
+      }
+    },
+    {
+      btn: btnCpvpKey, label: 'Crystal PvP macro',
+      get: function () { return st.cpvpKey; }, set: function (c) { st.cpvpKey = c; },
+      act: function () {
+        if (!$('tg-cpvp').checked) return;
+        act.cpvpToggle();
+      }
+    },
+    {
+      btn: btnAnchorKey, label: 'Anchor respawn',
+      get: function () { return st.anchorKey; }, set: function (c) { st.anchorKey = c; },
+      act: function () {
+        if (!$('tg-anchor').checked) return;
+        act.anchorToggle();
       }
     }
   ];
@@ -992,47 +1062,108 @@
     return !!(a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable));
   };
 
-  gOn(document, 'keydown', function (e) {
-    if (destroyed) return;
-    if (!e.isTrusted) return; // ignore fake typer's synthetic key events
-    if (st.currentRecording) { // waiting to bind: uses the physical key (so LShift / RShift are different)
-      e.preventDefault();
-      e.stopPropagation();
+  // ───────── Input interception: bound keys / mouse buttons override the browser AND the page ─────────
+  var swallow = function (e) {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  };
+  var navUndo = { t: 0, dir: 0, busy: 0 };
+
+  var pageTyping = function () {
+    if (shadow.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(shadow.activeElement.tagName)) return true;
+    return typingInPage() || document.body.contentEditable === 'true';
+  };
+
+  // Keyboard (window + capture = runs before the page's own handlers)
+  gOn(window, 'keydown', function (e) {
+    if (destroyed || !e.isTrusted) return; // ignore fake typer's synthetic key events
+    if (st.currentRecording) { // waiting to bind: uses the physical key (LShift / RShift are different)
+      swallow(e);
       setBinding(e.code);
       return;
     }
-    if (shadow.activeElement && (shadow.activeElement.tagName === 'INPUT' || shadow.activeElement.tagName === 'SELECT' || shadow.activeElement.tagName === 'TEXTAREA')) return;
-    if (e.repeat || typingInPage() || document.body.contentEditable === 'true') return;
+    if (pageTyping()) return;
     var which = bindHit(e.code);
-    if (which) fireBind(which);
+    if (!which) return;
+    swallow(e); // blocks the browser default (F-keys, Backspace, etc.) and the page
+    if (!e.repeat) fireBind(which);
+  }, true);
+  ['keyup', 'keypress'].forEach(function (t) {
+    gOn(window, t, function (e) {
+      if (destroyed || !e.isTrusted || (st.currentRecording === null && pageTyping())) return;
+      if (st.currentRecording || bindHit(e.code)) swallow(e);
+    }, true);
   });
 
   // Mouse buttons (middle / right / back / forward; left click can't be bound)
-  gOn(document, 'mousedown', function (e) {
+  var isOurHost = function (e) {
+    return e.target === host || (e.composedPath && e.composedPath().indexOf(host) !== -1);
+  };
+
+  gOn(window, 'mousedown', function (e) {
     if (destroyed || !e.isTrusted) return;
     if (st.currentRecording) {
       if (e.button === 0) return; // left click is for pressing the UI
-      e.preventDefault();
-      e.stopPropagation();
+      swallow(e);
+      if (e.button === 3 || e.button === 4) {
+        navUndo.t = Date.now();
+        navUndo.dir = e.button === 3 ? 1 : -1;
+      }
       st.ctxUntil = Date.now() + 600;
       setBinding('Mouse' + e.button);
       return;
     }
-    if (e.button === 0 || e.target === host) return;
+    if (e.button === 0 || isOurHost(e)) return;
     var which = bindHit('Mouse' + e.button);
-    if (which) {
-      e.preventDefault();
-      fireBind(which);
+    if (!which) return;
+    swallow(e);
+    if (e.button === 3 || e.button === 4) {
+      navUndo.t = Date.now();
+      navUndo.dir = e.button === 3 ? 1 : -1;
     }
+    if (e.button === 2) st.ctxUntil = Date.now() + 600;
+    fireBind(which);
   }, true);
-  gOn(document, 'mouseup', function (e) {
-    if (destroyed || !e.isTrusted || e.button === 0 || e.target === host) return;
-    if (bindHit('Mouse' + e.button)) e.preventDefault(); // stops back/forward navigation
-  }, true);
-  gOn(document, 'contextmenu', function (e) {
+
+  // Mouseup / auxclick / click for navigation buttons: intercept immediately if recording or bound
+  ['mouseup', 'auxclick', 'click'].forEach(function (t) {
+    gOn(window, t, function (e) {
+      if (destroyed || !e.isTrusted || e.button === 0 || isOurHost(e)) return;
+      if (st.currentRecording || Date.now() < (st.ctxUntil || 0) || (e.button >= 3 && st.currentRecording !== null) || bindHit('Mouse' + e.button)) {
+        swallow(e);
+      }
+    }, true);
+  });
+  // Pointer events: preventDefault and stop propagation on mouse buttons when recording or bound
+  ['pointerdown', 'pointerup', 'pointercancel'].forEach(function (t) {
+    gOn(window, t, function (e) {
+      if (destroyed || !e.isTrusted || e.pointerType !== 'mouse' || e.button === 0 || isOurHost(e)) return;
+      if (st.currentRecording || Date.now() < (st.ctxUntil || 0) || bindHit('Mouse' + e.button)) swallow(e);
+    }, true);
+  });
+  gOn(window, 'contextmenu', function (e) {
     if (destroyed) return;
-    if (st.currentRecording || Date.now() < (st.ctxUntil || 0) || (e.target !== host && bindHit('Mouse2'))) e.preventDefault();
+    if (st.currentRecording || Date.now() < (st.ctxUntil || 0) || (!isOurHost(e) && bindHit('Mouse2'))) swallow(e);
   }, true);
+
+  // Block actual page unload/navigation if a back/forward button slips past event cancellation while recording or right after pressing
+  gOn(window, 'beforeunload', function (e) {
+    if (destroyed) return;
+    if (st.currentRecording || Date.now() - navUndo.t < 800) {
+      e.preventDefault();
+      e.returnValue = '';
+    }
+  });
+
+  // Last-resort: if the browser still went back/forward (same-page history) right after a bound/recorded press, undo it
+  ['popstate', 'hashchange'].forEach(function (evName) {
+    gOn(window, evName, function () {
+      if (destroyed || navUndo.busy || Date.now() - navUndo.t > 800) return;
+      navUndo.busy = 1;
+      history.go(navUndo.dir);
+      setTimeout(function () { navUndo.busy = 0; }, 300);
+    });
+  });
 
   var fc = 0, lt = performance.now();
   var loop = function (n) {
@@ -1084,273 +1215,273 @@
   // alone (they show whatever is behind them). Dark text gets lightened,
   // light borders get darkened. Elements with background images/gradients
   // are left untouched. Every change is saved so it can be fully undone.
-var dm = { on: 0, token: 0, saved: new Map(), obs: null, sweep: 0 };
-var DM_SKIP = { SCRIPT:1, STYLE:1, LINK:1, META:1, HEAD:1, TITLE:1, NOSCRIPT:1, IMG:1, VIDEO:1, CANVAS:1, PICTURE:1, IFRAME:1, SOURCE:1, BR:1 };
-var SVG_NS = 'http://www.w3.org/2000/svg';
-var isApplying = false; // Prevents infinite freeze loops when modifying styles
+  var dm = { on: 0, token: 0, saved: new Map(), obs: null, sweep: 0 };
+  var DM_SKIP = { SCRIPT:1, STYLE:1, LINK:1, META:1, HEAD:1, TITLE:1, NOSCRIPT:1, IMG:1, VIDEO:1, CANVAS:1, PICTURE:1, IFRAME:1, SOURCE:1, BR:1 };
+  var SVG_NS = 'http://www.w3.org/2000/svg';
+  var isApplying = false; // Prevents infinite freeze loops when modifying styles
 
-// Force YouTube to use dark theme variables, including the new suggestion classes
-var YT_SEARCH_CSS = 
-  'ytd-search-suggestions-renderer, ytd-popup-container, tp-yt-iron-dropdown, ' +
-  'tp-yt-iron-dropdown #contentWrapper, ytd-multi-page-menu-renderer, ytd-menu-popup-renderer, ' +
-  'tp-yt-paper-listbox, .ytSuggestionComponentSuggestion, .ytSuggestionComponentLeftContainer ' +
-  '{ background-color: #1e2229 !important; border-color: #333 !important; }' +
-  'ytd-search-suggestions-renderer *, tp-yt-paper-item *, .ytSuggestionComponentSuggestion * ' +
-  '{ color: #fff !important; fill: #fff !important; -webkit-text-fill-color: #fff !important; }' +
-  '.ytSuggestionComponentHighlighted, tp-yt-paper-item:hover, ytd-suggestion-renderer:hover ' +
-  '{ background-color: #2e3440 !important; }';
+  // Force YouTube to use dark theme variables, including the new suggestion classes
+  var YT_SEARCH_CSS = 
+    'ytd-search-suggestions-renderer, ytd-popup-container, tp-yt-iron-dropdown, ' +
+    'tp-yt-iron-dropdown #contentWrapper, ytd-multi-page-menu-renderer, ytd-menu-popup-renderer, ' +
+    'tp-yt-paper-listbox, .ytSuggestionComponentSuggestion, .ytSuggestionComponentLeftContainer ' +
+    '{ background-color: #1e2229 !important; border-color: #333 !important; }' +
+    'ytd-search-suggestions-renderer *, tp-yt-paper-item *, .ytSuggestionComponentSuggestion * ' +
+    '{ color: #fff !important; fill: #fff !important; -webkit-text-fill-color: #fff !important; }' +
+    '.ytSuggestionComponentHighlighted, tp-yt-paper-item:hover, ytd-suggestion-renderer:hover ' +
+    '{ background-color: #2e3440 !important; }';
 
-// Force Google Workspace (Docs, Slides, Classroom) UI to dark
-var GOOGLE_CSS = 
-  '[role="menu"], [role="dialog"], [role="listbox"], .gb_1a, .gb_2a, .gb_3a, .gb_4a, .gb_5a, .gb_6a, .gb_7a, .gb_8a, .gb_9a, .gb_10a ' +
-  '{ background-color: #1e2229 !important; color: #fff !important; border-color: #333 !important; }' +
-  '[role="menuitem"], [role="option"], .google-symbols { color: #fff !important; }' +
-  '[role="menuitem"]:hover, [role="option"]:hover { background-color: #2e3440 !important; }' +
-  '.docs-titlebar-buttons, .docs-title-input, .docs-titlebar-buttons * { background-color: transparent !important; color: #fff !important; }';
+  // Force Google Workspace (Docs, Slides, Classroom) UI to dark
+  var GOOGLE_CSS = 
+    '[role="menu"], [role="dialog"], [role="listbox"], .gb_1a, .gb_2a, .gb_3a, .gb_4a, .gb_5a, .gb_6a, .gb_7a, .gb_8a, .gb_9a, .gb_10a ' +
+    '{ background-color: #1e2229 !important; color: #fff !important; border-color: #333 !important; }' +
+    '[role="menuitem"], [role="option"], .google-symbols { color: #fff !important; }' +
+    '[role="menuitem"]:hover, [role="option"]:hover { background-color: #2e3440 !important; }' +
+    '.docs-titlebar-buttons, .docs-title-input, .docs-titlebar-buttons * { background-color: transparent !important; color: #fff !important; }';
 
-var parseC = function (s) {
-  var m = /rgba?\(([^)]+)\)/.exec(s || '');
-  if (!m) return null;
-  var p = m[1].split(/[\s,\/]+/).filter(Boolean).map(parseFloat);
-  if (p.length < 3 || p.some(isNaN)) return null;
-  var a = p.length > 3 ? p[3] : 1;
-  if (a > 1) a = a / 100;
-  return { r: p[0], g: p[1], b: p[2], a: a };
-};
-var toHsl = function (c) {
-  var r = c.r/255, g = c.g/255, b = c.b/255;
-  var mx = Math.max(r,g,b), mn = Math.min(r,g,b), h = 0, s = 0, l = (mx+mn)/2, d = mx-mn;
-  if (d) {
-    s = l > 0.5 ? d/(2-mx-mn) : d/(mx+mn);
-    h = mx===r ? (g-b)/d + (g<b?6:0) : mx===g ? (b-r)/d + 2 : (r-g)/d + 4;
-    h /= 6;
-  }
-  return { h: h, s: s, l: l };
-};
-var hueCh = function (p, q, t) {
-  if (t < 0) t += 1;
-  if (t > 1) t -= 1;
-  if (t < 1/6) return p + (q-p)*6*t;
-  if (t < 1/2) return q;
-  if (t < 2/3) return p + (q-p)*(2/3-t)*6;
-  return p;
-};
-var fromHsl = function (h, s, l, a) {
-  var r, g, b;
-  if (!s) { r = g = b = l; }
-  else {
-    var q = l < 0.5 ? l*(1+s) : l+s-l*s, p = 2*l-q;
-    r = hueCh(p,q,h+1/3); g = hueCh(p,q,h); b = hueCh(p,q,h-1/3);
-  }
-  return 'rgba(' + Math.round(r*255) + ',' + Math.round(g*255) + ',' + Math.round(b*255) + ',' + a + ')';
-};
-
-var dmBg = function (c) { var h = toHsl(c); return fromHsl(h.h, Math.min(h.s*0.8, 0.6), Math.min(h.l, 0.07 + (1-h.l)*0.2), c.a); };
-var dmTx = function (c) { var h = toHsl(c); return fromHsl(h.h, Math.min(h.s, 0.9), Math.max(h.l, 0.62 + (1-h.l)*0.33), c.a); };
-var dmBd = function (c) { var h = toHsl(c); return fromHsl(h.h, h.s*0.6, Math.min(h.l, 0.16 + (1-h.l)*0.2), c.a); };
-
-var dmSkip = function (e) {
-  return DM_SKIP[e.tagName] || e === host;
-};
-
-var collectAll = function (root) {
-  var list = [];
-  var walk = function (node) {
-    if (!node || node.nodeType !== 1) return;
-    if (node === host) return;
-    
-    if (node.shadowRoot) {
-      if (!node.shadowRoot.querySelector('#nova-yt-css')) {
-        var s = document.createElement('style');
-        s.id = 'nova-yt-css';
-        s.textContent = YT_SEARCH_CSS + GOOGLE_CSS;
-        node.shadowRoot.appendChild(s);
-      }
-      var sc = node.shadowRoot.children;
-      for (var i = 0; i < sc.length; i++) walk(sc[i]);
-    }
-    
-    list.push(node);
-    var ch = node.children;
-    for (var i = 0; i < ch.length; i++) walk(ch[i]);
+  var parseC = function (s) {
+    var m = /rgba?\(([^)]+)\)/.exec(s || '');
+    if (!m) return null;
+    var p = m[1].split(/[\s,\/]+/).filter(Boolean).map(parseFloat);
+    if (p.length < 3 || p.some(isNaN)) return null;
+    var a = p.length > 3 ? p[3] : 1;
+    if (a > 1) a = a / 100;
+    return { r: p[0], g: p[1], b: p[2], a: a };
   };
-  walk(root);
-  return list;
-};
-
-var dmCompute = function (e) {
-  var cs = getComputedStyle(e), out = [];
-  var img = cs.backgroundImage !== 'none' && /url|gradient/.test(cs.backgroundImage);
-  var isMask = (cs.webkitMaskImage && cs.webkitMaskImage !== 'none') || (cs.maskImage && cs.maskImage !== 'none');
-
-  var bg = parseC(cs.backgroundColor) || parseC(cs.background);
-  
-  if (img && !isMask) {
-    if (cs.backgroundImage.indexOf('linear-gradient(rgba(20,20,20') === -1) {
-      out.push(['background-image', 'linear-gradient(rgba(20,20,20,0.75), rgba(20,20,20,0.75)), ' + cs.backgroundImage]);
+  var toHsl = function (c) {
+    var r = c.r/255, g = c.g/255, b = c.b/255;
+    var mx = Math.max(r,g,b), mn = Math.min(r,g,b), h = 0, s = 0, l = (mx+mn)/2, d = mx-mn;
+    if (d) {
+      s = l > 0.5 ? d/(2-mx-mn) : d/(mx+mn);
+      h = mx===r ? (g-b)/d + (g<b?6:0) : mx===g ? (b-r)/d + 2 : (r-g)/d + 4;
+      h /= 6;
     }
-    if (bg && bg.a > 0.02) out.push(['background-color', dmBg(bg)]);
-  } else if (bg && bg.a > 0.02) {
-    // If it's transparent (alpha < 0.5), force it to be an opaque dark color
-    if (bg.a < 0.5) {
-      out.push(['background-color', '#1e2229']);
-    } else {
-      out.push(['background-color', isMask ? dmTx(bg) : dmBg(bg)]);
-    }
-  }
-
-  var tc = parseC(cs.color);
-  if (tc && tc.a > 0.02) {
-    out.push(['color', dmTx(tc)]);
-    var tf = parseC(cs.webkitTextFillColor);
-    if (tf && tf.a > 0.02) out.push(['-webkit-text-fill-color', dmTx(tf)]);
-  }
-
-  var bw = parseFloat(cs.borderTopWidth) + parseFloat(cs.borderRightWidth)
-         + parseFloat(cs.borderBottomWidth) + parseFloat(cs.borderLeftWidth);
-  if (bw > 0) {
-    var bc = parseC(cs.borderTopColor);
-    if (bc && bc.a > 0.02) out.push(['border-color', dmBd(bc)]);
-  }
-
-  if (e.namespaceURI === SVG_NS) {
-    if (cs.fill && cs.fill !== 'none') {
-      var sf = parseC(cs.fill);
-      if (sf && sf.a > 0.02) out.push(['fill', dmTx(sf)]);
-      else out.push(['fill', 'currentColor']);
-    }
-    if (cs.stroke && cs.stroke !== 'none') {
-      var sc = parseC(cs.stroke);
-      if (sc && sc.a > 0.02) out.push(['stroke', dmTx(sc)]);
-      else out.push(['stroke', 'currentColor']);
-    }
-  }
-  return out;
-};
-
-var dmApply = function (e, props) {
-  if (!e || !e.style || typeof e.style.setProperty !== 'function') return;
-  isApplying = true;
-  var s = dm.saved.get(e);
-  if (!s) { s = {}; dm.saved.set(e, s); }
-  for (var i = 0; i < props.length; i++) {
-    var p = props[i];
-    if (!(p[0] in s)) {
-      try { s[p[0]] = [e.style.getPropertyValue(p[0]), e.style.getPropertyPriority(p[0])]; }
-      catch (err) { s[p[0]] = ['', '']; }
-    }
-    try { e.style.setProperty(p[0], p[1], 'important'); } catch (err) {}
-  }
-  setTimeout(function() { isApplying = false; }, 0);
-};
-
-var dmRevert = function (e) {
-  if (!e || !e.style || typeof e.style.setProperty !== 'function') return;
-  isApplying = true;
-  var s = dm.saved.get(e);
-  if (!s) { setTimeout(function() { isApplying = false; }, 0); return; }
-  for (var k in s) {
-    if (!Object.prototype.hasOwnProperty.call(s, k)) continue;
-    var v = s[k];
-    try {
-      if (v[0]) e.style.setProperty(k, v[0], v[1]);
-      else e.style.removeProperty(k);
-    } catch (err) {}
-  }
-  dm.saved.delete(e);
-  setTimeout(function() { isApplying = false; }, 0);
-};
-
-var dmRun = function (list) {
-  var token = dm.token;
-  var i = 0, jobs = [];
-  var readStep = function () {
-    if (!dm.on || token !== dm.token) return;
-    var end = Math.min(i + 300, list.length);
-    for (; i < end; i++) {
-      var e = list[i];
-      if (!e.isConnected || dmSkip(e) || dm.saved.has(e)) continue;
-      var o = dmCompute(e);
-      if (o.length) jobs.push([e, o]);
-    }
-    if (i < list.length) { setTimeout(readStep, 0); return; }
-    var j = 0;
-    var writeStep = function () {
-      if (!dm.on || token !== dm.token) return;
-      var endJ = Math.min(j + 300, jobs.length);
-      for (; j < endJ; j++) dmApply(jobs[j][0], jobs[j][1]);
-      if (j < jobs.length) setTimeout(writeStep, 0);
-    };
-    writeStep();
+    return { h: h, s: s, l: l };
   };
-  readStep();
-};
+  var hueCh = function (p, q, t) {
+    if (t < 0) t += 1;
+    if (t > 1) t -= 1;
+    if (t < 1/6) return p + (q-p)*6*t;
+    if (t < 1/2) return q;
+    if (t < 2/3) return p + (q-p)*(2/3-t)*6;
+    return p;
+  };
+  var fromHsl = function (h, s, l, a) {
+    var r, g, b;
+    if (!s) { r = g = b = l; }
+    else {
+      var q = l < 0.5 ? l*(1+s) : l+s-l*s, p = 2*l-q;
+      r = hueCh(p,q,h+1/3); g = hueCh(p,q,h); b = hueCh(p,q,h-1/3);
+    }
+    return 'rgba(' + Math.round(r*255) + ',' + Math.round(g*255) + ',' + Math.round(b*255) + ',' + a + ')';
+  };
 
-var dmStart = function () {
-  dmStop();
-  dm.on = 1;
-  dm.token++;
-  
-  fdark.textContent = 
-    'html{color-scheme:dark !important}' +
-    'option,optgroup{background-color:#1e2229 !important;color:#fff !important}' +
-    '::-webkit-calendar-picker-indicator{filter:invert(1)}' +
-    'input:-webkit-autofill,textarea:-webkit-autofill,select:-webkit-autofill{-webkit-text-fill-color:#fff !important; -webkit-box-shadow: 0 0 0px 1000px #1e2229 inset !important; transition: background-color 5000s ease-in-out 0s;}' +
-    YT_SEARCH_CSS + GOOGLE_CSS; 
+  var dmBg = function (c) { var h = toHsl(c); return fromHsl(h.h, Math.min(h.s*0.8, 0.6), Math.min(h.l, 0.07 + (1-h.l)*0.2), c.a); };
+  var dmTx = function (c) { var h = toHsl(c); return fromHsl(h.h, Math.min(h.s, 0.9), Math.max(h.l, 0.62 + (1-h.l)*0.33), c.a); };
+  var dmBd = function (c) { var h = toHsl(c); return fromHsl(h.h, h.s*0.6, Math.min(h.l, 0.16 + (1-h.l)*0.2), c.a); };
 
-  var html = document.documentElement, body = document.body;
-  var hb = parseC(getComputedStyle(html).backgroundColor);
-  var bb = parseC(getComputedStyle(body).backgroundColor);
-  if ((!hb || hb.a < 0.05) && (!bb || bb.a < 0.05)) dmApply(html, [['background-color', '#121418']]);
+  var dmSkip = function (e) {
+    return DM_SKIP[e.tagName] || e === host;
+  };
 
-  dmRun(collectAll(html));
-
-  dm.obs = new MutationObserver(function (ms) {
-    if (isApplying) return; // Block the infinite loop!
-    
-    var add = [];
-    ms.forEach(function (m) {
-      if (m.type === 'childList') {
-        m.addedNodes.forEach(function (n) {
-          if (n.nodeType === 1 && n !== host) collectAll(n).forEach(function (c) { add.push(c); });
-        });
-      } else if (m.type === 'attributes') {
-        // Catch YouTube changing its own inline styles for the search dropdown
-        var isYT = m.target.className && typeof m.target.className === 'string' && m.target.className.indexOf('ytSuggestionComponent') > -1;
-        if (m.attributeName === 'style' && !isYT) return; // Ignore general style changes to save CPU
-
-        var tag = m.target.tagName || '';
-        if (tag.indexOf('YTD-') !== 0 && tag.indexOf('TP-YT-') !== 0) {
-          dmRevert(m.target);
+  var collectAll = function (root) {
+    var list = [];
+    var walk = function (node) {
+      if (!node || node.nodeType !== 1) return;
+      if (node === host) return;
+      
+      if (node.shadowRoot) {
+        if (!node.shadowRoot.querySelector('#nova-yt-css')) {
+          var s = document.createElement('style');
+          s.id = 'nova-yt-css';
+          s.textContent = YT_SEARCH_CSS + GOOGLE_CSS;
+          node.shadowRoot.appendChild(s);
         }
-        add.push(m.target);
+        var sc = node.shadowRoot.children;
+        for (var i = 0; i < sc.length; i++) walk(sc[i]);
       }
+      
+      list.push(node);
+      var ch = node.children;
+      for (var i = 0; i < ch.length; i++) walk(ch[i]);
+    };
+    walk(root);
+    return list;
+  };
+
+  var dmCompute = function (e) {
+    var cs = getComputedStyle(e), out = [];
+    var img = cs.backgroundImage !== 'none' && /url|gradient/.test(cs.backgroundImage);
+    var isMask = (cs.webkitMaskImage && cs.webkitMaskImage !== 'none') || (cs.maskImage && cs.maskImage !== 'none');
+
+    var bg = parseC(cs.backgroundColor) || parseC(cs.background);
+    
+    if (img && !isMask) {
+      if (cs.backgroundImage.indexOf('linear-gradient(rgba(20,20,20') === -1) {
+        out.push(['background-image', 'linear-gradient(rgba(20,20,20,0.75), rgba(20,20,20,0.75)), ' + cs.backgroundImage]);
+      }
+      if (bg && bg.a > 0.02) out.push(['background-color', dmBg(bg)]);
+    } else if (bg && bg.a > 0.02) {
+      // If it's transparent (alpha < 0.5), force it to be an opaque dark color
+      if (bg.a < 0.5) {
+        out.push(['background-color', '#1e2229']);
+      } else {
+        out.push(['background-color', isMask ? dmTx(bg) : dmBg(bg)]);
+      }
+    }
+
+    var tc = parseC(cs.color);
+    if (tc && tc.a > 0.02) {
+      out.push(['color', dmTx(tc)]);
+      var tf = parseC(cs.webkitTextFillColor);
+      if (tf && tf.a > 0.02) out.push(['-webkit-text-fill-color', dmTx(tf)]);
+    }
+
+    var bw = parseFloat(cs.borderTopWidth) + parseFloat(cs.borderRightWidth)
+           + parseFloat(cs.borderBottomWidth) + parseFloat(cs.borderLeftWidth);
+    if (bw > 0) {
+      var bc = parseC(cs.borderTopColor);
+      if (bc && bc.a > 0.02) out.push(['border-color', dmBd(bc)]);
+    }
+
+    if (e.namespaceURI === SVG_NS) {
+      if (cs.fill && cs.fill !== 'none') {
+        var sf = parseC(cs.fill);
+        if (sf && sf.a > 0.02) out.push(['fill', dmTx(sf)]);
+        else out.push(['fill', 'currentColor']);
+      }
+      if (cs.stroke && cs.stroke !== 'none') {
+        var sc = parseC(cs.stroke);
+        if (sc && sc.a > 0.02) out.push(['stroke', dmTx(sc)]);
+        else out.push(['stroke', 'currentColor']);
+      }
+    }
+    return out;
+  };
+
+  var dmApply = function (e, props) {
+    if (!e || !e.style || typeof e.style.setProperty !== 'function') return;
+    isApplying = true;
+    var s = dm.saved.get(e);
+    if (!s) { s = {}; dm.saved.set(e, s); }
+    for (var i = 0; i < props.length; i++) {
+      var p = props[i];
+      if (!(p[0] in s)) {
+        try { s[p[0]] = [e.style.getPropertyValue(p[0]), e.style.getPropertyPriority(p[0])]; }
+        catch (err) { s[p[0]] = ['', '']; }
+      }
+      try { e.style.setProperty(p[0], p[1], 'important'); } catch (err) {}
+    }
+    setTimeout(function() { isApplying = false; }, 0);
+  };
+
+  var dmRevert = function (e) {
+    if (!e || !e.style || typeof e.style.setProperty !== 'function') return;
+    isApplying = true;
+    var s = dm.saved.get(e);
+    if (!s) { setTimeout(function() { isApplying = false; }, 0); return; }
+    for (var k in s) {
+      if (!Object.prototype.hasOwnProperty.call(s, k)) continue;
+      var v = s[k];
+      try {
+        if (v[0]) e.style.setProperty(k, v[0], v[1]);
+        else e.style.removeProperty(k);
+      } catch (err) {}
+    }
+    dm.saved.delete(e);
+    setTimeout(function() { isApplying = false; }, 0);
+  };
+
+  var dmRun = function (list) {
+    var token = dm.token;
+    var i = 0, jobs = [];
+    var readStep = function () {
+      if (!dm.on || token !== dm.token) return;
+      var end = Math.min(i + 300, list.length);
+      for (; i < end; i++) {
+        var e = list[i];
+        if (!e.isConnected || dmSkip(e) || dm.saved.has(e)) continue;
+        var o = dmCompute(e);
+        if (o.length) jobs.push([e, o]);
+      }
+      if (i < list.length) { setTimeout(readStep, 0); return; }
+      var j = 0;
+      var writeStep = function () {
+        if (!dm.on || token !== dm.token) return;
+        var endJ = Math.min(j + 300, jobs.length);
+        for (; j < endJ; j++) dmApply(jobs[j][0], jobs[j][1]);
+        if (j < jobs.length) setTimeout(writeStep, 0);
+      };
+      writeStep();
+    };
+    readStep();
+  };
+
+  var dmStart = function () {
+    dmStop();
+    dm.on = 1;
+    dm.token++;
+    
+    fdark.textContent = 
+      'html{color-scheme:dark !important}' +
+      'option,optgroup{background-color:#1e2229 !important;color:#fff !important}' +
+      '::-webkit-calendar-picker-indicator{filter:invert(1)}' +
+      'input:-webkit-autofill,textarea:-webkit-autofill,select:-webkit-autofill{-webkit-text-fill-color:#fff !important; -webkit-box-shadow: 0 0 0px 1000px #1e2229 inset !important; transition: background-color 5000s ease-in-out 0s;}' +
+      YT_SEARCH_CSS + GOOGLE_CSS; 
+
+    var html = document.documentElement, body = document.body;
+    var hb = parseC(getComputedStyle(html).backgroundColor);
+    var bb = parseC(getComputedStyle(body).backgroundColor);
+    if ((!hb || hb.a < 0.05) && (!bb || bb.a < 0.05)) dmApply(html, [['background-color', '#121418']]);
+
+    dmRun(collectAll(html));
+
+    dm.obs = new MutationObserver(function (ms) {
+      if (isApplying) return; // Block the infinite loop!
+      
+      var add = [];
+      ms.forEach(function (m) {
+        if (m.type === 'childList') {
+          m.addedNodes.forEach(function (n) {
+            if (n.nodeType === 1 && n !== host) collectAll(n).forEach(function (c) { add.push(c); });
+          });
+        } else if (m.type === 'attributes') {
+          // Catch YouTube changing its own inline styles for the search dropdown
+          var isYT = m.target.className && typeof m.target.className === 'string' && m.target.className.indexOf('ytSuggestionComponent') > -1;
+          if (m.attributeName === 'style' && !isYT) return; // Ignore general style changes to save CPU
+
+          var tag = m.target.tagName || '';
+          if (tag.indexOf('YTD-') !== 0 && tag.indexOf('TP-YT-') !== 0) {
+            dmRevert(m.target);
+          }
+          add.push(m.target);
+        }
+      });
+      if (add.length) dmRun(add);
     });
-    if (add.length) dmRun(add);
-  });
-  
-  // Watch both class and style, but filtered to prevent freezing
-  dm.obs.observe(body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
+    
+    // Watch both class and style, but filtered to prevent freezing
+    dm.obs.observe(body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
 
-  dm.sweep = setInterval(function () {
-    if (!dm.on) return;
-    collectAll(document.documentElement);
-  }, 1000);
-};
+    dm.sweep = setInterval(function () {
+      if (!dm.on) return;
+      collectAll(document.documentElement);
+    }, 1000);
+  };
 
-var dmStop = function () {
-  dm.on = 0;
-  dm.token++;
-  if (dm.obs) { dm.obs.disconnect(); dm.obs = null; }
-  clearInterval(dm.sweep); dm.sweep = 0;
-  Array.from(dm.saved.keys()).forEach(dmRevert);
-  fdark.textContent = '';
-};
+  var dmStop = function () {
+    dm.on = 0;
+    dm.token++;
+    if (dm.obs) { dm.obs.disconnect(); dm.obs = null; }
+    clearInterval(dm.sweep); dm.sweep = 0;
+    Array.from(dm.saved.keys()).forEach(dmRevert);
+    fdark.textContent = '';
+  };
 
-$('tg-fdark').onchange = function (e) {
-  if (e.target.checked) dmStart();
-  else dmStop();
-};
+  $('tg-fdark').onchange = function (e) {
+    if (e.target.checked) dmStart();
+    else dmStop();
+  };
   $('tg-inv').onchange = function (e) {
     document.documentElement.classList.toggle('n-inv', e.target.checked);
   };
@@ -1687,55 +1818,55 @@ $('tg-fdark').onchange = function (e) {
   mergeSaved(xs, savedSet.xs, XS_K);
 
   var drawXh = function () {
-      var s = xs.size, t = xs.thick, g = xs.gap, c = xs.color, stl = xs.style;
+    var s = xs.size, t = xs.thick, g = xs.gap, c = xs.color, stl = xs.style;
     
-      xh.replaceChildren();
+    xh.replaceChildren();
     
-      var wrap = document.createElement('div');
-      wrap.style.cssText = 'position:absolute;left:0;top:0;overflow:visible;opacity:' + (xs.op / 100) + ';';
-      if (xs.outline) {
-        wrap.style.filter = 'drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000)';
-      }
+    var wrap = document.createElement('div');
+    wrap.style.cssText = 'position:absolute;left:0;top:0;overflow:visible;opacity:' + (xs.op / 100) + ';';
+    if (xs.outline) {
+      wrap.style.filter = 'drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000)';
+    }
     
-      var addRect = function (x, y, w, h, rot) {
-        var d = document.createElement('div');
-        d.style.cssText = 'position:absolute;left:' + x + 'px;top:' + y + 'px;width:' + w + 'px;height:' + h + 'px;background:' + c + ';box-sizing:content-box;';
-        if (rot) d.style.transform = 'rotate(' + rot + 'deg)';
-        wrap.appendChild(d);
-      };
-    
-      if (stl === 'cross' || stl === 'crossdot' || stl === 'tshape') {
-        addRect(-(g + s), -t / 2, s, t); // Left
-        addRect(g, -t / 2, s, t);        // Right
-        addRect(-t / 2, g, t, s);        // Bottom
-        if (stl !== 'tshape') {
-          addRect(-t / 2, -(g + s), t, s); // Top
-        }
-      }
-    
-      if (stl === 'x') {
-        var dist = (g + s / 2) * 0.7071;
-        addRect(dist - s / 2, dist - t / 2, s, t, 45);
-        addRect(dist - s / 2, -dist - t / 2, s, t, -45);
-        addRect(-dist - s / 2, dist - t / 2, s, t, -45);
-        addRect(-dist - s / 2, -dist - t / 2, s, t, 45);
-      }
-    
-      if (stl === 'circle' || stl === 'circledot') {
-        var ring = document.createElement('div');
-        ring.style.cssText = 'position:absolute;left:0;top:0;transform:translate(-50%,-50%);width:' + (s * 2) + 'px;height:' + (s * 2) + 'px;border:' + t + 'px solid ' + c + ';border-radius:50%;box-sizing:content-box;';
-        wrap.appendChild(ring);
-      }
-    
-      if (stl === 'dot' || stl === 'crossdot' || stl === 'circledot') {
-        var dot = document.createElement('div');
-        var d = (stl === 'dot' ? Math.max(s / 4, t) : Math.max(t, 1.5)) * 2;
-        dot.style.cssText = 'position:absolute;left:0;top:0;transform:translate(-50%,-50%);width:' + d + 'px;height:' + d + 'px;background:' + c + ';border-radius:50%;box-sizing:content-box;';
-        wrap.appendChild(dot);
-      }
-    
-      xh.appendChild(wrap);
+    var addRect = function (x, y, w, h, rot) {
+      var d = document.createElement('div');
+      d.style.cssText = 'position:absolute;left:' + x + 'px;top:' + y + 'px;width:' + w + 'px;height:' + h + 'px;background:' + c + ';box-sizing:content-box;';
+      if (rot) d.style.transform = 'rotate(' + rot + 'deg)';
+      wrap.appendChild(d);
     };
+    
+    if (stl === 'cross' || stl === 'crossdot' || stl === 'tshape') {
+      addRect(-(g + s), -t / 2, s, t); // Left
+      addRect(g, -t / 2, s, t);        // Right
+      addRect(-t / 2, g, t, s);        // Bottom
+      if (stl !== 'tshape') {
+        addRect(-t / 2, -(g + s), t, s); // Top
+      }
+    }
+    
+    if (stl === 'x') {
+      var dist = (g + s / 2) * 0.7071;
+      addRect(dist - s / 2, dist - t / 2, s, t, 45);
+      addRect(dist - s / 2, -dist - t / 2, s, t, -45);
+      addRect(-dist - s / 2, dist - t / 2, s, t, -45);
+      addRect(-dist - s / 2, -dist - t / 2, s, t, 45);
+    }
+    
+    if (stl === 'circle' || stl === 'circledot') {
+      var ring = document.createElement('div');
+      ring.style.cssText = 'position:absolute;left:0;top:0;transform:translate(-50%,-50%);width:' + (s * 2) + 'px;height:' + (s * 2) + 'px;border:' + t + 'px solid ' + c + ';border-radius:50%;box-sizing:content-box;';
+      wrap.appendChild(ring);
+    }
+    
+    if (stl === 'dot' || stl === 'crossdot' || stl === 'circledot') {
+      var dot = document.createElement('div');
+      var d = (stl === 'dot' ? Math.max(s / 4, t) : Math.max(t, 1.5)) * 2;
+      dot.style.cssText = 'position:absolute;left:0;top:0;transform:translate(-50%,-50%);width:' + d + 'px;height:' + d + 'px;background:' + c + ';border-radius:50%;box-sizing:content-box;';
+      wrap.appendChild(dot);
+    }
+    
+    xh.appendChild(wrap);
+  };
   drawXh();
 
   feat.xh = function (on) {
@@ -1926,6 +2057,156 @@ $('tg-fdark').onchange = function (e) {
     else ty.stop();
   };
 
+  // ───────────────────────── Minecraft helpers ─────────────────────────
+  // Where fake input goes: the game canvas when the pointer is locked, otherwise whatever is under the mouse
+  var mcTarget = function () {
+    var t = document.pointerLockElement;
+    if (!t) {
+      var a = document.activeElement;
+      if (a && a !== document.body && a !== host && !host.contains(a)) t = a;
+    }
+    if (!t) t = document.elementFromPoint(st.x, st.y);
+    if (!t || t === host || host.contains(t)) t = document.body;
+    return t;
+  };
+  var mcClick = function (t, b) {
+    var win = (t.ownerDocument && t.ownerDocument.defaultView) || window;
+    var p = { bubbles: true, cancelable: true, view: win, clientX: st.x, clientY: st.y, button: b, buttons: CLICK_BUTTONS[b] };
+    var pu = { bubbles: true, cancelable: true, view: win, clientX: st.x, clientY: st.y, button: b, buttons: 0 };
+    try {
+      if (win.PointerEvent) t.dispatchEvent(new win.PointerEvent('pointerdown', Object.assign({ pointerType: 'mouse' }, p)));
+      t.dispatchEvent(new win.MouseEvent('mousedown', p));
+      if (win.PointerEvent) t.dispatchEvent(new win.PointerEvent('pointerup', Object.assign({ pointerType: 'mouse' }, pu)));
+      t.dispatchEvent(new win.MouseEvent('mouseup', pu));
+    } catch (e) {}
+  };
+  // Fake a number key press (hotbar slot 1-9)
+  var mcKey = function (t, n) {
+    var win = (t.ownerDocument && t.ownerDocument.defaultView) || window;
+    var o = { key: String(n), code: 'Digit' + n, keyCode: 48 + n, which: 48 + n, bubbles: true, cancelable: true, view: win };
+    try {
+      t.dispatchEvent(new win.KeyboardEvent('keydown', o));
+      t.dispatchEvent(new win.KeyboardEvent('keyup', o));
+    } catch (e) {}
+  };
+
+  // ───────────────────────── Minecraft: Crystal PvP Macro ─────────────────────────
+  // Switch = enabled. Keybind runs the sequence once (press again to cancel, or press again after DONE to repeat):
+  // obsidian slot -> right click (place obsidian) -> wait, crystal slot -> 10 cycles of (right click + left click) -> DONE
+  var cp = { en: 0, run: 0, tok: 0, timer: 0 };
+  var cpLbl = $('cpvp-lbl');
+  var cpDefault = cpLbl.textContent;
+  var cpStatus = function (msg) {
+    cpLbl.textContent = msg || (cp.run ? 'RUNNING...' : (cp.en ? 'ENABLED | Press keybind to run' : cpDefault));
+  };
+  var cpCancel = function () {
+    cp.run = 0;
+    cp.tok++;
+    clearTimeout(cp.timer);
+    cpStatus();
+  };
+  var cpRun = function () {
+    cp.run = 1;
+    var tok = ++cp.tok;
+    var steps = [
+      { fn: function () { mcKey(mcTarget(), mc.oSlot); }, wait: mc.cDelay },
+      { fn: function () { mcClick(mcTarget(), 2); }, wait: mc.oWait },
+      { fn: function () { mcKey(mcTarget(), mc.cSlot); }, wait: mc.cDelay }
+    ];
+    for (var k = 0; k < 10; k++) {
+      steps.push({
+        fn: function () {
+          var t = mcTarget();
+          mcClick(t, 2); // Right click (place crystal)
+        },
+        wait: mc.cDelay
+      });
+      steps.push({
+        fn: function () {
+          var t = mcTarget();
+          mcClick(t, 0); // Left click (break crystal)
+        },
+        wait: mc.cDelay
+      });
+    }
+    var i = 0;
+    cpStatus();
+    var next = function () {
+      if (!cp.run || tok !== cp.tok) return;
+      if (i >= steps.length) {
+        cp.run = 0;
+        cpStatus('DONE');
+        setTimeout(function () { if (!cp.run) cpStatus(); }, 1200);
+        return;
+      }
+      var step = steps[i++];
+      step.fn();
+      cp.timer = setTimeout(next, step.wait);
+    };
+    next();
+  };
+  feat.cpvp = function (on) {
+    cp.en = on ? 1 : 0;
+    if (!on) cpCancel();
+    cpStatus();
+  };
+  act.cpvpToggle = function () {
+    if (!cp.en) return;
+    if (cp.run) cpCancel(); else cpRun();
+  };
+
+  // ───────────────────────── Minecraft: Anchor Respawn ─────────────────────────
+  // Switch = enabled. Keybind runs the sequence once (press again to cancel):
+  // anchor slot -> right click (place) -> post-anchor delay -> glowstone slot -> right click x N (charge + explode)
+  var an = { en: 0, run: 0, tok: 0, timer: 0 };
+  var anLbl = $('anchor-lbl');
+  var anDefault = anLbl.textContent;
+  var anStatus = function (msg) {
+    anLbl.textContent = msg || (an.run ? 'RUNNING...' : (an.en ? 'ENABLED | Press keybind to run' : anDefault));
+  };
+  var anCancel = function () {
+    an.run = 0;
+    an.tok++;
+    clearTimeout(an.timer);
+    anStatus();
+  };
+  var anRun = function () {
+    an.run = 1;
+    var tok = ++an.tok;
+    var steps = [
+      { fn: function () { mcKey(mcTarget(), mc.aSlot); }, wait: mc.delay },
+      { fn: function () { mcClick(mcTarget(), 2); }, wait: mc.aPlaceDelay },
+      { fn: function () { mcKey(mcTarget(), mc.gSlot); }, wait: mc.delay }
+    ];
+    for (var k = 0; k < mc.clicks; k++) {
+      steps.push({ fn: function () { mcClick(mcTarget(), 2); }, wait: mc.delay });
+    }
+    var i = 0;
+    anStatus();
+    var next = function () {
+      if (!an.run || tok !== an.tok) return;
+      if (i >= steps.length) {
+        an.run = 0;
+        anStatus('DONE');
+        setTimeout(function () { if (!an.run) anStatus(); }, 1200);
+        return;
+      }
+      var step = steps[i++];
+      step.fn();
+      an.timer = setTimeout(next, step.wait);
+    };
+    next();
+  };
+  feat.anchor = function (on) {
+    an.en = on ? 1 : 0;
+    if (!on) anCancel();
+    anStatus();
+  };
+  act.anchorToggle = function () {
+    if (!an.en) return;
+    if (an.run) anCancel(); else anRun();
+  };
+
   // ───────────────────────── Right-click settings popups ─────────────────────────
   var mkPop = function (title) {
     var x = el('button', { c: 'nova-cls', t: 'X' });
@@ -2016,48 +2297,48 @@ $('tg-fdark').onchange = function (e) {
   var escT = function (t) { return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); };
 
   var drawCur = function () {
-      var s = cc.size, c = cc.color, stl = cc.style;
+    var s = cc.size, c = cc.color, stl = cc.style;
     
-      curEl.replaceChildren();
+    curEl.replaceChildren();
     
-      var wrap = document.createElement('div');
-      wrap.style.cssText = 'position:absolute;left:0;top:0;overflow:visible;opacity:' + (cc.op / 100) + ';filter:drop-shadow(0 0 1px rgba(0,0,0,.6));';
+    var wrap = document.createElement('div');
+    wrap.style.cssText = 'position:absolute;left:0;top:0;overflow:visible;opacity:' + (cc.op / 100) + ';filter:drop-shadow(0 0 1px rgba(0,0,0,.6));';
     
-      var addCircle = function (d, fill, stroke) {
-        var el = document.createElement('div');
-        el.style.cssText = 'position:absolute;left:0;top:0;transform:translate(-50%,-50%);width:' + d + 'px;height:' + d + 'px;border-radius:50%;box-sizing:content-box;' +
-          (fill ? 'background:' + fill + ';' : '') +
-          (stroke ? 'border:' + stroke + ';' : '');
-        wrap.appendChild(el);
-      };
-    
-      if (stl === 'dot') {
-        addCircle(Math.max(3, s / 4) * 2, c, null);
-      } else if (stl === 'ring' || stl === 'ringdot') {
-        addCircle(s, null, '2px solid ' + c);
-        if (stl === 'ringdot') {
-          addCircle(5, c, null);
-        }
-      } else if (stl === 'cross') {
-        var hLine = document.createElement('div');
-        hLine.style.cssText = 'position:absolute;left:0;top:0;transform:translate(-50%,-50%);width:' + s + 'px;height:2px;background:' + c + ';';
-        var vLine = document.createElement('div');
-        vLine.style.cssText = 'position:absolute;left:0;top:0;transform:translate(-50%,-50%);width:2px;height:' + s + 'px;background:' + c + ';';
-        wrap.appendChild(hLine);
-        wrap.appendChild(vLine);
-      } else if (stl === 'arrow') {
-        var arrow = document.createElement('div');
-        arrow.style.cssText = 'position:absolute;left:0;top:0;width:' + s + 'px;height:' + s + 'px;background:' + c + ';clip-path:polygon(0% 0%, 0% 85%, 20% 66%, 34% 100%, 50% 93%, 36% 60%, 64% 60%);';
-        wrap.appendChild(arrow);
-      } else if (stl === 'emoji') {
-        var txt = document.createElement('div');
-        txt.style.cssText = 'position:absolute;left:0;top:0;transform:translate(-50%,-50%);font-size:' + s + 'px;line-height:1;user-select:none;';
-        txt.textContent = cc.emoji || '🎯';
-        wrap.appendChild(txt);
-      }
-    
-      curEl.appendChild(wrap);
+    var addCircle = function (d, fill, stroke) {
+      var el = document.createElement('div');
+      el.style.cssText = 'position:absolute;left:0;top:0;transform:translate(-50%,-50%);width:' + d + 'px;height:' + d + 'px;border-radius:50%;box-sizing:content-box;' +
+        (fill ? 'background:' + fill + ';' : '') +
+        (stroke ? 'border:' + stroke + ';' : '');
+      wrap.appendChild(el);
     };
+    
+    if (stl === 'dot') {
+      addCircle(Math.max(3, s / 4) * 2, c, null);
+    } else if (stl === 'ring' || stl === 'ringdot') {
+      addCircle(s, null, '2px solid ' + c);
+      if (stl === 'ringdot') {
+        addCircle(5, c, null);
+      }
+    } else if (stl === 'cross') {
+      var hLine = document.createElement('div');
+      hLine.style.cssText = 'position:absolute;left:0;top:0;transform:translate(-50%,-50%);width:' + s + 'px;height:2px;background:' + c + ';';
+      var vLine = document.createElement('div');
+      vLine.style.cssText = 'position:absolute;left:0;top:0;transform:translate(-50%,-50%);width:2px;height:' + s + 'px;background:' + c + ';';
+      wrap.appendChild(hLine);
+      wrap.appendChild(vLine);
+    } else if (stl === 'arrow') {
+      var arrow = document.createElement('div');
+      arrow.style.cssText = 'position:absolute;left:0;top:0;width:' + s + 'px;height:' + s + 'px;background:' + c + ';clip-path:polygon(0% 0%, 0% 85%, 20% 66%, 34% 100%, 50% 93%, 36% 60%, 64% 60%);';
+      wrap.appendChild(arrow);
+    } else if (stl === 'emoji') {
+      var txt = document.createElement('div');
+      txt.style.cssText = 'position:absolute;left:0;top:0;transform:translate(-50%,-50%);font-size:' + s + 'px;line-height:1;user-select:none;';
+      txt.textContent = cc.emoji || '🎯';
+      wrap.appendChild(txt);
+    }
+    
+    curEl.appendChild(wrap);
+  };
   drawCur();
 
   var curHide = function (hide) {
@@ -2689,7 +2970,7 @@ $('tg-fdark').onchange = function (e) {
   syncFabs();
 
   // Wire toggles to features
-  ['unl', 'pw', 'rm', 'hl', 'zoom', 'css', 'scroll', 'clk', 'note', 'xh', 'ty', 'ab', 'pop', 'cur', 'tmr', 'scr'].forEach(function (k) {
+  ['unl', 'pw', 'rm', 'hl', 'zoom', 'css', 'scroll', 'clk', 'note', 'xh', 'ty', 'ab', 'pop', 'cur', 'tmr', 'scr', 'cpvp', 'anchor'].forEach(function (k) {
     $('tg-' + k).onchange = function (e) { feat[k](e.target.checked); };
   });
 
