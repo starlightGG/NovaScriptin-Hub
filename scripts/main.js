@@ -141,6 +141,7 @@
     cpvpKey: '',           // Crystal PvP macro run/cancel keybind
     anchorKey: '',         // Anchor respawn sequence keybind
     pearlKey: '',          // Instant pearl keybind
+    obsKey: '',            // Instant obsidian keybind
     fb: false,             // Show floating buttons on computer (like mobile)
     currentRecording: null, // Tracks which functional element is binding a key
     id: 0,
@@ -158,11 +159,11 @@
 
   // ----- Saved settings (localStorage of the site Nova runs on) -----
   var SETKEY = 'novascriptin:settings';
-  var KEY_NAMES = ['acHideKey', 'hubKey', 'aiKey', 'cpvpKey', 'anchorKey', 'pearlKey'];
+  var KEY_NAMES = ['acHideKey', 'hubKey', 'aiKey', 'cpvpKey', 'anchorKey', 'pearlKey', 'obsKey'];
   var XS_K = ['color', 'style', 'size', 'thick', 'gap', 'op', 'outline'];
   var CC_K = ['style', 'color', 'size', 'op', 'smooth', 'press', 'hide', 'emoji'];
   var TS_K = ['text', 'speed', 'rate', 'notice', 'fix', 'enter'];
-  var MC_K = ['aSlot', 'gSlot', 'clicks', 'delay', 'aPlaceDelay', 'pSlot', 'pDelay', 'cSlot', 'cDelay'];
+  var MC_K = ['aSlot', 'gSlot', 'clicks', 'delay', 'aPlaceDelay', 'pSlot', 'pDelay', 'obSlot', 'obDelay', 'cSlot', 'cDelay'];
   var savedSet = (function () {
     try { return JSON.parse(window.localStorage.getItem(SETKEY)) || {}; } catch (e) { return {}; }
   })();
@@ -180,7 +181,8 @@
   // Anchor Respawn: hotbar slots, right clicks on glowstone, general step delay (ms), post-anchor placement delay (ms)
   // Crystal PvP: crystal slot, delay between click steps (ms)
   // Instant Pearl: pearl slot, delay between switching and throwing (ms)
-  var mc = { aSlot: 1, gSlot: 2, clicks: 5, delay: 50, aPlaceDelay: 50, pSlot: 5, pDelay: 0, cSlot: 4, cDelay: 25 };
+  // Instant Obsidian: obsidian slot, delay between switching and placing (ms)
+  var mc = { aSlot: 1, gSlot: 2, clicks: 5, delay: 50, aPlaceDelay: 50, pSlot: 5, pDelay: 0, obSlot: 3, obDelay: 0, cSlot: 4, cDelay: 25 };
   mergeSaved(mc, savedSet.mc, MC_K);
   // Restore AutoClicker slots (or migrate the old single AutoClicker key into slot 1)
   (function () {
@@ -246,6 +248,7 @@
   var btnCpvpKey = el('button', { c: 'nova-kbtn', t: bindLabel(st.cpvpKey) });
   var btnAnchorKey = el('button', { c: 'nova-kbtn', t: bindLabel(st.anchorKey) });
   var btnPearlKey = el('button', { c: 'nova-kbtn', t: bindLabel(st.pearlKey) });
+  var btnObsKey = el('button', { c: 'nova-kbtn', t: bindLabel(st.obsKey) });
 
   // AutoClicker key slots: [click type dropdown] + [keybind button]
   var mkClickSelect = function () {
@@ -342,6 +345,12 @@
       mkNum('Delay before throw (ms)', 'pDelay', 0, 2000),
       mkKeyLbl('Throw keybind'),
       btnPearlKey,
+    ]),
+    card('Instant Obsidian', 'Switches to the obsidian slot, waits, then right clicks to place once | Switch enables it, keybind places', 'tg-obs', 'obs-lbl', [
+      mkNum('Obsidian slot (1-9)', 'obSlot', 1, 9),
+      mkNum('Delay before place (ms)', 'obDelay', 0, 2000),
+      mkKeyLbl('Place keybind'),
+      btnObsKey,
     ]),
     card('Anchor Respawn', 'Anchor slot, right click, wait after anchor, glowstone slot, right click x times | Switch enables it, keybind runs it (press again to cancel)', 'tg-anchor', 'anchor-lbl', [
       mkNum('Anchor slot (1-9)', 'aSlot', 1, 9),
@@ -976,6 +985,14 @@
       act: function () {
         if (!$('tg-pearl').checked) return;
         act.pearlThrow();
+      }
+    },
+    {
+      btn: btnObsKey, label: 'Instant obsidian',
+      get: function () { return st.obsKey; }, set: function (c) { st.obsKey = c; },
+      act: function () {
+        if (!$('tg-obs').checked) return;
+        act.obsPlace();
       }
     }
   ];
@@ -2243,6 +2260,29 @@
     }, mc.pDelay);
   };
 
+  // ───────────────────────── Minecraft: Instant Obsidian ─────────────────────────
+  // Switch = enabled. Keybind: obsidian slot -> wait obDelay ms -> right click (place once)
+  var ob = { en: 0, run: 0, timer: 0 };
+  var obLbl = $('obs-lbl');
+  var obDefault = obLbl.textContent;
+  var obStatus = function () {
+    obLbl.textContent = ob.en ? 'ENABLED | Press keybind to place' : obDefault;
+  };
+  feat.obs = function (on) {
+    ob.en = on ? 1 : 0;
+    if (!on) { ob.run = 0; clearTimeout(ob.timer); }
+    obStatus();
+  };
+  act.obsPlace = function () {
+    if (!ob.en || ob.run) return;
+    ob.run = 1;
+    mcKey(mcTarget(), mc.obSlot);
+    ob.timer = setTimeout(function () {
+      mcClick(mcTarget(), 2);
+      ob.run = 0;
+    }, mc.obDelay);
+  };
+
   // ───────────────────────── Right-click settings popups ─────────────────────────
   var mkPop = function (title) {
     var x = el('button', { c: 'nova-cls', t: 'X' });
@@ -3006,7 +3046,7 @@
   syncFabs();
 
   // Wire toggles to features
-  ['unl', 'pw', 'rm', 'hl', 'zoom', 'css', 'scroll', 'clk', 'note', 'xh', 'ty', 'ab', 'pop', 'cur', 'tmr', 'scr', 'cpvp', 'anchor', 'pearl'].forEach(function (k) {
+  ['unl', 'pw', 'rm', 'hl', 'zoom', 'css', 'scroll', 'clk', 'note', 'xh', 'ty', 'ab', 'pop', 'cur', 'tmr', 'scr', 'cpvp', 'anchor', 'pearl', 'obs'].forEach(function (k) {
     $('tg-' + k).onchange = function (e) { feat[k](e.target.checked); };
   });
 
