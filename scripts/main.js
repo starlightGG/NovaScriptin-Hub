@@ -140,6 +140,7 @@
     aiKey: 'Digit2',       // Interactive dynamic panel chatbot assistant toggle keybind
     cpvpKey: '',           // Crystal PvP macro run/cancel keybind
     anchorKey: '',         // Anchor respawn sequence keybind
+    pearlKey: '',          // Instant pearl keybind
     fb: false,             // Show floating buttons on computer (like mobile)
     currentRecording: null, // Tracks which functional element is binding a key
     id: 0,
@@ -157,11 +158,11 @@
 
   // ----- Saved settings (localStorage of the site Nova runs on) -----
   var SETKEY = 'novascriptin:settings';
-  var KEY_NAMES = ['acHideKey', 'hubKey', 'aiKey', 'cpvpKey', 'anchorKey'];
+  var KEY_NAMES = ['acHideKey', 'hubKey', 'aiKey', 'cpvpKey', 'anchorKey', 'pearlKey'];
   var XS_K = ['color', 'style', 'size', 'thick', 'gap', 'op', 'outline'];
   var CC_K = ['style', 'color', 'size', 'op', 'smooth', 'press', 'hide', 'emoji'];
   var TS_K = ['text', 'speed', 'rate', 'notice', 'fix', 'enter'];
-  var MC_K = ['aSlot', 'gSlot', 'clicks', 'delay', 'aPlaceDelay', 'oSlot', 'cSlot', 'oWait', 'cDelay'];
+  var MC_K = ['aSlot', 'gSlot', 'clicks', 'delay', 'aPlaceDelay', 'pSlot', 'pDelay', 'cSlot', 'cDelay'];
   var savedSet = (function () {
     try { return JSON.parse(window.localStorage.getItem(SETKEY)) || {}; } catch (e) { return {}; }
   })();
@@ -177,8 +178,9 @@
   if (savedSet.keys) KEY_NAMES.forEach(function (k) { if (typeof savedSet.keys[k] === 'string') st[k] = savedSet.keys[k]; });
   // Minecraft macro settings:
   // Anchor Respawn: hotbar slots, right clicks on glowstone, general step delay (ms), post-anchor placement delay (ms)
-  // Crystal PvP: obsidian slot, crystal slot, wait after placing obsidian (ms), delay between click steps (ms)
-  var mc = { aSlot: 1, gSlot: 2, clicks: 5, delay: 50, aPlaceDelay: 50, oSlot: 3, cSlot: 4, oWait: 50, cDelay: 25 };
+  // Crystal PvP: crystal slot, delay between click steps (ms)
+  // Instant Pearl: pearl slot, delay between switching and throwing (ms)
+  var mc = { aSlot: 1, gSlot: 2, clicks: 5, delay: 50, aPlaceDelay: 50, pSlot: 5, pDelay: 0, cSlot: 4, cDelay: 25 };
   mergeSaved(mc, savedSet.mc, MC_K);
   // Restore AutoClicker slots (or migrate the old single AutoClicker key into slot 1)
   (function () {
@@ -243,6 +245,7 @@
   var btnAiKey = el('button', { c: 'nova-kbtn', t: bindLabel(st.aiKey) });
   var btnCpvpKey = el('button', { c: 'nova-kbtn', t: bindLabel(st.cpvpKey) });
   var btnAnchorKey = el('button', { c: 'nova-kbtn', t: bindLabel(st.anchorKey) });
+  var btnPearlKey = el('button', { c: 'nova-kbtn', t: bindLabel(st.pearlKey) });
 
   // AutoClicker key slots: [click type dropdown] + [keybind button]
   var mkClickSelect = function () {
@@ -328,13 +331,17 @@
   };
 
   var mTab = el('div', { id: 'tab-minecraft', c: 'nova-sec' }, [
-    card('Crystal PvP Macro', 'Obsidian slot, place obsidian, wait, crystal slot, then 10x right + left click | Switch enables it, keybind runs it (repeatable)', 'tg-cpvp', 'cpvp-lbl', [
-      mkNum('Obsidian slot (1-9)', 'oSlot', 1, 9),
+    card('Crystal PvP Macro', 'Crystal slot, then 10x right + left click (you place the obsidian yourself) | Switch enables it, keybind runs it (repeatable)', 'tg-cpvp', 'cpvp-lbl', [
       mkNum('Crystal slot (1-9)', 'cSlot', 1, 9),
-      mkNum('Wait after placing obsidian (ms)', 'oWait', 0, 2000),
       mkNum('Delay between click steps (ms)', 'cDelay', 1, 1000),
       mkKeyLbl('Run keybind'),
       btnCpvpKey,
+    ]),
+    card('Instant Pearl', 'Switches to the pearl slot, waits, then right clicks to throw | Switch enables it, keybind throws', 'tg-pearl', 'pearl-lbl', [
+      mkNum('Pearl slot (1-9)', 'pSlot', 1, 9),
+      mkNum('Delay before throw (ms)', 'pDelay', 0, 2000),
+      mkKeyLbl('Throw keybind'),
+      btnPearlKey,
     ]),
     card('Anchor Respawn', 'Anchor slot, right click, wait after anchor, glowstone slot, right click x times | Switch enables it, keybind runs it (press again to cancel)', 'tg-anchor', 'anchor-lbl', [
       mkNum('Anchor slot (1-9)', 'aSlot', 1, 9),
@@ -961,6 +968,14 @@
       act: function () {
         if (!$('tg-anchor').checked) return;
         act.anchorToggle();
+      }
+    },
+    {
+      btn: btnPearlKey, label: 'Instant pearl',
+      get: function () { return st.pearlKey; }, set: function (c) { st.pearlKey = c; },
+      act: function () {
+        if (!$('tg-pearl').checked) return;
+        act.pearlThrow();
       }
     }
   ];
@@ -2092,7 +2107,7 @@
 
   // ───────────────────────── Minecraft: Crystal PvP Macro ─────────────────────────
   // Switch = enabled. Keybind runs the sequence once (press again to cancel, or press again after DONE to repeat):
-  // obsidian slot -> right click (place obsidian) -> wait, crystal slot -> 10 cycles of (right click + left click) -> DONE
+  // crystal slot -> 10 cycles of (right click + left click) -> DONE  (you place the obsidian yourself)
   var cp = { en: 0, run: 0, tok: 0, timer: 0 };
   var cpLbl = $('cpvp-lbl');
   var cpDefault = cpLbl.textContent;
@@ -2109,8 +2124,6 @@
     cp.run = 1;
     var tok = ++cp.tok;
     var steps = [
-      { fn: function () { mcKey(mcTarget(), mc.oSlot); }, wait: mc.cDelay },
-      { fn: function () { mcClick(mcTarget(), 2); }, wait: mc.oWait },
       { fn: function () { mcKey(mcTarget(), mc.cSlot); }, wait: mc.cDelay }
     ];
     for (var k = 0; k < 10; k++) {
@@ -2205,6 +2218,29 @@
   act.anchorToggle = function () {
     if (!an.en) return;
     if (an.run) anCancel(); else anRun();
+  };
+
+  // ───────────────────────── Minecraft: Instant Pearl ─────────────────────────
+  // Switch = enabled. Keybind: pearl slot -> wait pDelay ms -> right click (throw)
+  var pe = { en: 0, run: 0, timer: 0 };
+  var peLbl = $('pearl-lbl');
+  var peDefault = peLbl.textContent;
+  var peStatus = function () {
+    peLbl.textContent = pe.en ? 'ENABLED | Press keybind to throw' : peDefault;
+  };
+  feat.pearl = function (on) {
+    pe.en = on ? 1 : 0;
+    if (!on) { pe.run = 0; clearTimeout(pe.timer); }
+    peStatus();
+  };
+  act.pearlThrow = function () {
+    if (!pe.en || pe.run) return;
+    pe.run = 1;
+    mcKey(mcTarget(), mc.pSlot);
+    pe.timer = setTimeout(function () {
+      mcClick(mcTarget(), 2);
+      pe.run = 0;
+    }, mc.pDelay);
   };
 
   // ───────────────────────── Right-click settings popups ─────────────────────────
@@ -2970,7 +3006,7 @@
   syncFabs();
 
   // Wire toggles to features
-  ['unl', 'pw', 'rm', 'hl', 'zoom', 'css', 'scroll', 'clk', 'note', 'xh', 'ty', 'ab', 'pop', 'cur', 'tmr', 'scr', 'cpvp', 'anchor'].forEach(function (k) {
+  ['unl', 'pw', 'rm', 'hl', 'zoom', 'css', 'scroll', 'clk', 'note', 'xh', 'ty', 'ab', 'pop', 'cur', 'tmr', 'scr', 'cpvp', 'anchor', 'pearl'].forEach(function (k) {
     $('tg-' + k).onchange = function (e) { feat[k](e.target.checked); };
   });
 
