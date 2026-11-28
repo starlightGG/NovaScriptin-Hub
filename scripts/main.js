@@ -300,6 +300,7 @@
     card('Dark Mode', 'Switch neumorphic theme', 'tg-dark'),
     card('Transparent Buttons', 'Floating buttons are see-through (on) or solid (off)', 'tg-tb'),
     card('Show Floating Buttons', 'Show HUB / CLICK / PANEL / AI buttons on screen like mobile (computer only)', 'tg-fb'),
+    card('Fullscreen Key Lock', 'Goes fullscreen so your bound keys (even Ctrl+W) go to Nova instead of the browser. Hold Esc 2s to exit. Chrome/Edge only', 'tg-kl'),
     hubKeyCard,
   ]);
 
@@ -939,6 +940,7 @@
         st.currentRecording = null;
         showToast(item.label + ' keybind unassigned and completely disabled.');
         upd();
+        klSync();
         saveSettings();
         return;
       }
@@ -972,6 +974,7 @@
     rec.classList.remove('recording');
     st.currentRecording = null;
     upd();
+    klSync();
     showToast('Successfully bound action to ' + bindLabel(code));
     saveSettings();
   };
@@ -992,28 +995,150 @@
     return !!(a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable));
   };
 
-  gOn(document, 'keydown', function (e) {
-    if (destroyed) return;
-    if (!e.isTrusted) return; // ignore fake typer's synthetic key events
+  // Swallow an event completely so the page and its shortcuts never see it
+  var stopEv = function (e) {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  };
+
+  var inNovaField = function () {
+    var a = shadow.activeElement;
+    return !!(a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName));
+  };
+
+  // Ctrl/Alt/Meta + key is a browser/OS shortcut (Ctrl+W, Ctrl+T...). Browsers don't let pages block
+  // those, so a bind is ignored while one is held (a bind ON Ctrl/Alt/Meta itself still works).
+  var modHeld = function (e) {
+    return (e.ctrlKey && !/^Control/.test(e.code)) ||
+           (e.altKey && !/^Alt/.test(e.code)) ||
+           (e.metaKey && !/^Meta/.test(e.code));
+  };
+
+  // True while a Ctrl / Alt / Meta that you bound is held down (Shift excluded so typing isn't broken)
+  var boundModHeld = function (e) {
+    // Fullscreen lock on: ANY Ctrl / Shift / Alt / Meta (bound or not) is disabled, only your binds still fire
+    if (st.kl && (e.ctrlKey || e.altKey || e.shiftKey || e.metaKey)) return true;
+    var b = function (a) { return bindHit(a + 'Left') || bindHit(a + 'Right'); };
+    return !!((e.ctrlKey && b('Control')) || (e.altKey && b('Alt')) || (e.metaKey && b('Meta')));
+  };
+
+  // Window + capture phase = runs before the website's own key handlers
+  gOn(window, 'keydown', function (e) {
+    if (destroyed || !e.isTrusted) return; // ignore fake typer's synthetic key events
+
+    // Arm the tab-close warning BEFORE a bound modifier can swallow this event.
+    // This keeps Ctrl/Alt/Meta keybinds compatible with the beforeunload guard.
+    if (/^(Control|Alt|Meta)/.test(e.code)) st.modDown = 1;
+
     if (st.currentRecording) { // waiting to bind: uses the physical key (so LShift / RShift are different)
-      e.preventDefault();
-      e.stopPropagation();
+      stopEv(e);
       setBinding(e.code);
       return;
     }
-    if (shadow.activeElement && (shadow.activeElement.tagName === 'INPUT' || shadow.activeElement.tagName === 'SELECT' || shadow.activeElement.tagName === 'TEXTAREA')) return;
-    if (e.repeat || typingInPage() || document.body.contentEditable === 'true') return;
+    if (inNovaField()) return;
+    if (boundModHeld(e)) { // a bound Ctrl/Alt/Meta is down: cancel everything else the browser/site would do with this key
+      stopEv(e);
+      var hit = bindHit(e.code);
+      if (hit && !e.repeat) fireBind(hit);
+      return;
+    }
+    if (typingInPage() || document.body.contentEditable === 'true') return;
+    if (modHeld(e) && !st.kl) { // Ctrl+W etc: browser shortcut, don't fire the bind (unless keyboard is locked)
+      if (bindHit(e.code)) st.guardUntil = Date.now() + 1500; // arm the "are you sure?" tab-close guard
+      return;
+    }
     var which = bindHit(e.code);
-    if (which) fireBind(which);
+    if (!which) return;
+    stopEv(e);              // site / other shortcuts never get this key
+    if (!e.repeat) fireBind(which);
+  }, true);
+
+  // Keyboard Lock (Chrome/Edge, only while JS-fullscreen): sends bound keys, even Ctrl+W, to the page instead of the browser
+  var klSync = function () {
+    try {
+      if (!(navigator.keyboard && navigator.keyboard.lock)) { st.kl = 0; return; }
+      var codes = KEYS.map(function (k) { return k.get(); }).filter(function (c) { return c && c.indexOf('Mouse') !== 0; });
+      if (document.fullscreenElement) {
+        navigator.keyboard.lock().then(function () {
+          st.kl = 1;
+          showToast('Fullscreen lock ON: Ctrl, Shift, Alt, Meta combos are disabled. Hold Esc 2s to exit.');
+        }).catch(function () {
+          st.kl = 0;
+          showToast('Key lock failed in this browser/page.');
+        });
+      } else {
+        navigator.keyboard.unlock();
+        st.kl = 0;
+      }
+    } catch (e) { st.kl = 0; }
+  };
+  gOn(document, 'fullscreenchange', function () {
+    var cb = $('tg-kl');
+    if (cb) cb.checked = !!document.fullscreenElement;
+    klSync();
+  });
+  $('tg-kl').onchange = function (e) {
+    if (e.target.checked) {
+      if (!(navigator.keyboard && navigator.keyboard.lock)) {
+        e.target.checked = false;
+        showToast('Keyboard Lock needs Chrome or Edge.');
+        return;
+      }
+      document.documentElement.requestFullscreen().catch(function () {
+        e.target.checked = false;
+        showToast('Fullscreen was blocked by this page.');
+      });
+    } else if (document.fullscreenElement) {
+      document.exitFullscreen();
+    }
+  };
+
+  // Closest thing to blocking Ctrl+W when not locked: if the tab is about to close right after a bound key + Ctrl/Alt/Meta,
+  // the browser shows a "Leave site?" box so you can hit Cancel and stay.
+  // Chrome never delivers the Ctrl+W keydown to the page, so we arm the guard while Ctrl/Alt/Meta itself is held
+  // (the modifier keydown does arrive). Needs at least one click/keypress on the page first (browser rule).
+  gOn(window, 'keydown', function (e) {
+    if (e.isTrusted && /^(Control|Alt|Meta)/.test(e.code)) st.modDown = 1;
+  }, true);
+  gOn(window, 'keyup', function (e) {
+    if (/^(Control|Alt|Meta)/.test(e.code)) st.modDown = 0;
+  }, true);
+  gOn(window, 'blur', function () { st.modDown = 0; });
+  gOn(window, 'beforeunload', function (e) {
+    if (destroyed || !st.modDown || st.kl) return;
+    var hasBind = KEYS.some(function (k) { var c = k.get(); return c && c.indexOf('Mouse') !== 0; });
+    if (!hasBind) return;
+    e.preventDefault();
+    e.returnValue = '';
+  });
+
+  // Also swallow keyup / keypress of a bound key so the site can't react to those either
+  ['keyup', 'keypress'].forEach(function (t) {
+    gOn(window, t, function (e) {
+      if (destroyed || !e.isTrusted) return;
+      if (st.currentRecording) { stopEv(e); return; }
+      if (inNovaField()) return;
+      if (boundModHeld(e)) { stopEv(e); return; }
+      if (typingInPage() || document.body.contentEditable === 'true') return;
+      if (modHeld(e) && !st.kl) return;
+      if (bindHit(e.code)) stopEv(e);
+    }, true);
+  });
+
+  // Ctrl+wheel (zoom), Ctrl+click etc. are cancelled too while a bound modifier is held
+  ['wheel', 'click', 'auxclick', 'dblclick'].forEach(function (t) {
+    gOn(window, t, function (e) {
+      if (destroyed || !e.isTrusted || e.target === host) return;
+      if (boundModHeld(e)) stopEv(e);
+    }, { capture: true, passive: false });
   });
 
   // Mouse buttons (middle / right / back / forward; left click can't be bound)
-  gOn(document, 'mousedown', function (e) {
+  gOn(window, 'mousedown', function (e) {
     if (destroyed || !e.isTrusted) return;
     if (st.currentRecording) {
       if (e.button === 0) return; // left click is for pressing the UI
-      e.preventDefault();
-      e.stopPropagation();
+      stopEv(e);
       st.ctxUntil = Date.now() + 600;
       setBinding('Mouse' + e.button);
       return;
@@ -1021,17 +1146,22 @@
     if (e.button === 0 || e.target === host) return;
     var which = bindHit('Mouse' + e.button);
     if (which) {
-      e.preventDefault();
+      stopEv(e);
       fireBind(which);
     }
   }, true);
-  gOn(document, 'mouseup', function (e) {
-    if (destroyed || !e.isTrusted || e.button === 0 || e.target === host) return;
-    if (bindHit('Mouse' + e.button)) e.preventDefault(); // stops back/forward navigation
-  }, true);
-  gOn(document, 'contextmenu', function (e) {
+
+  // The rest of a bound mouse button's events (pointer/up/click/auxclick) are swallowed too
+  ['pointerdown', 'pointerup', 'mouseup', 'click', 'auxclick'].forEach(function (t) {
+    gOn(window, t, function (e) {
+      if (destroyed || !e.isTrusted || e.button === 0 || e.target === host) return;
+      if (bindHit('Mouse' + e.button) || Date.now() < (st.ctxUntil || 0)) stopEv(e); // also stops back/forward navigation
+    }, true);
+  });
+
+  gOn(window, 'contextmenu', function (e) {
     if (destroyed) return;
-    if (st.currentRecording || Date.now() < (st.ctxUntil || 0) || (e.target !== host && bindHit('Mouse2'))) e.preventDefault();
+    if (st.currentRecording || Date.now() < (st.ctxUntil || 0) || (e.target !== host && bindHit('Mouse2'))) stopEv(e);
   }, true);
 
   var fc = 0, lt = performance.now();
@@ -2747,6 +2877,9 @@ $('tg-fdark').onchange = function (e) {
     clearTimeout(st.tid);
     globalL.forEach(function (l) { try { l[0].removeEventListener(l[1], l[2], l[3]); } catch (e) {} });
     globalL = [];
+    try { if (navigator.keyboard && navigator.keyboard.unlock) navigator.keyboard.unlock(); } catch (e) {}
+    try { if (document.fullscreenElement) document.exitFullscreen(); } catch (e) {}
+    st.kl = 0;
     st.st = 0;
     cancelAnimationFrame(st.rid);
     clearInterval(st.pid);
