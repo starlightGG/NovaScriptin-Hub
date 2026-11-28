@@ -999,8 +999,25 @@
   };
 
   var fireBind = function (item) {
-    item.act();
-  };
+  if (!item) return;
+
+  var isAC = item.label.indexOf('AutoClicker slot ') === 0;
+
+  // Don't show a success toast if AutoClicker is disabled.
+  if (isAC && !tgAc.checked) return;
+
+  item.act();
+
+  if (isAC) {
+    var index = parseInt(item.label.replace('AutoClicker slot ', ''), 10) - 1;
+    var slot = st.acSlots[index];
+
+    if (slot) {
+      var mouseName = ['Left Click', 'Middle Click', 'Right Click'][slot.btn];
+      showToast(bindLabel(item.get()) + ' activated — ' + mouseName);
+    }
+  }
+};
 
   var typingInPage = function () {
     var a = document.activeElement;
@@ -1155,7 +1172,7 @@
       setBinding('Mouse' + e.button);
       return;
     }
-    if (e.button === 0 || e.target === host) return;
+    if (e.button === 0) return;
     var which = bindHit('Mouse' + e.button);
     if (which) {
       stopEv(e);
@@ -1163,17 +1180,59 @@
     }
   }, true);
 
-  // The rest of a bound mouse button's events (pointer/up/click/auxclick) are swallowed too
-  ['pointerdown', 'pointerup', 'mouseup', 'click', 'auxclick'].forEach(function (t) {
-    gOn(window, t, function (e) {
-      if (destroyed || !e.isTrusted || e.button === 0 || e.target === host) return;
-      if (bindHit('Mouse' + e.button) || Date.now() < (st.ctxUntil || 0)) stopEv(e); // also stops back/forward navigation
+
+  // Mouse buttons — unified Pointer Events handling
+  gOn(window, 'pointerdown', function (e) {
+    if (destroyed || !e.isTrusted || e.pointerType !== 'mouse') return;
+
+    // Left click is reserved for interacting with Nova's UI
+    if (e.button === 0) return;
+
+    var code = 'Mouse' + e.button;
+
+    // Recording a new mouse bind
+    if (st.currentRecording) {
+      stopEv(e);
+      st.ctxUntil = Date.now() + 700;
+      setBinding(code);
+      return;
+    }
+
+    // Activate an existing bind
+    var which = bindHit(code);
+    if (which) {
+      stopEv(e);
+      st.ctxUntil = Date.now() + 700;
+      fireBind(which);
+    }
+  }, true);
+
+  // Suppress the remaining events for a bound mouse button
+  ['pointerup', 'mousedown', 'mouseup', 'click', 'auxclick'].forEach(function (type) {
+    gOn(window, type, function (e) {
+      if (destroyed || !e.isTrusted) return;
+      if (e.button === 0) return;
+
+      if (
+        bindHit('Mouse' + e.button) ||
+        Date.now() < (st.ctxUntil || 0)
+      ) {
+        stopEv(e);
+      }
     }, true);
   });
 
+  // Suppress right-click menus while recording or using a right-click bind
   gOn(window, 'contextmenu', function (e) {
     if (destroyed) return;
-    if (st.currentRecording || Date.now() < (st.ctxUntil || 0) || (e.target !== host && bindHit('Mouse2'))) stopEv(e);
+
+    if (
+      st.currentRecording ||
+      Date.now() < (st.ctxUntil || 0) ||
+      bindHit('Mouse2')
+    ) {
+      stopEv(e);
+    }
   }, true);
 
   var fc = 0, lt = performance.now();
