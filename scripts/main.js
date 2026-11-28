@@ -134,6 +134,7 @@
       { key: '', btn: 1 }
     ],
     acBtn: 0,              // click type the AutoClicker is currently using (0 left, 1 middle, 2 right)
+    acToastAt: 0,          // throttle AutoClicker click notifications
     acHideKey: 'Digit3',   // Toggle visibility on AutoClicker macro options screen
     hubKey: 'Digit1',      // Toggle framework main control dashboard visibility
     aiKey: 'Digit2',       // Interactive dynamic panel chatbot assistant toggle keybind
@@ -658,6 +659,17 @@
             data.element.dispatchEvent(new data.win.MouseEvent('auxclick', evtProps));
           } else {
             data.element.dispatchEvent(new data.win.MouseEvent('contextmenu', evtProps));
+          }
+
+          // Show which bound key triggered this click type, without flooding the screen.
+          var now = Date.now();
+          if (now - st.acToastAt >= 900) {
+            var slot = st.acSlots.find(function (s) { return s.btn === bt && s.key; });
+            if (slot) {
+              var eventType = bt === 0 ? 'Left Click' : (bt === 1 ? 'Middle Click' : 'Right Click');
+              showToast(bindLabel(slot.key) + ' activated — ' + eventType);
+              st.acToastAt = now;
+            }
           }
         } catch (e) {
           if (st.acBtn === 0) data.element.click();
