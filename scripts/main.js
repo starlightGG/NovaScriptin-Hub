@@ -139,6 +139,7 @@
     hubKey: 'Digit1',      // Toggle framework main control dashboard visibility
     aiKey: 'Digit2',       // Interactive dynamic panel chatbot assistant toggle keybind
     fb: false,             // Show floating buttons on computer (like mobile)
+    tp: false,             // Tab close protection ("Leave site?" prompt) - off by default
     currentRecording: null, // Tracks which functional element is binding a key
     id: 0,
     x: 0,
@@ -188,6 +189,7 @@
     if (!ok && savedSet.keys && typeof savedSet.keys.acKey === 'string') st.acSlots[0].key = savedSet.keys.acKey;
   })();
   st.fb = savedSet.fb === true;
+  st.tp = savedSet.tp === true;
   var saveT = 0;
   var saveNow = function () {
     clearTimeout(saveT);
@@ -196,6 +198,7 @@
         keys: pickKeys(st, KEY_NAMES),
         acSlots: st.acSlots.map(function (s) { return { key: s.key, btn: s.btn }; }),
         fb: !!st.fb,
+        tp: !!st.tp,
         dark: !!$('tg-dark').checked,
         tb: !!$('tg-tb').checked,
         xs: pickKeys(xs, XS_K),
@@ -302,6 +305,7 @@
     card('Transparent Buttons', 'Floating buttons are see-through (on) or solid (off)', 'tg-tb'),
     card('Show Floating Buttons', 'Show HUB / CLICK / PANEL / AI buttons on screen like mobile (computer only)', 'tg-fb'),
     card('Fullscreen Key Lock', 'Goes fullscreen so your bound keys (even Ctrl+W) go to Nova instead of the browser. Hold Esc 2s to exit. Chrome/Edge only', 'tg-kl'),
+    card('Tab Close Protection', 'Shows a "Leave site?" prompt if the tab is about to close right after a bound Ctrl/Alt/Meta key (like Ctrl+W) | Saved on this site', 'tg-tp'),
     hubKeyCard,
   ]);
 
@@ -1126,6 +1130,7 @@
   // the browser shows a "Leave site?" box so you can hit Cancel and stay.
   // Chrome never delivers the Ctrl+W keydown to the page, so we arm the guard while Ctrl/Alt/Meta itself is held
   // (the modifier keydown does arrive). Needs at least one click/keypress on the page first (browser rule).
+  // Only active when the "Tab Close Protection" toggle (Settings tab) is on. Off by default.
   gOn(window, 'keydown', function (e) {
     if (e.isTrusted && /^(Control|Alt|Meta)/.test(e.code)) st.modDown = 1;
   }, true);
@@ -1134,7 +1139,7 @@
   }, true);
   gOn(window, 'blur', function () { st.modDown = 0; });
   gOn(window, 'beforeunload', function (e) {
-    if (destroyed || !st.modDown || st.kl) return;
+    if (destroyed || !st.tp || !st.modDown || st.kl) return;
     var hasBind = KEYS.some(function (k) { var c = k.get(); return c && c.indexOf('Mouse') !== 0; });
     if (!hasBind) return;
     e.preventDefault();
@@ -2835,6 +2840,14 @@ $('tg-fdark').onchange = function (e) {
   $('tg-fb').onchange = function (e) {
     st.fb = e.target.checked;
     syncFabs();
+    saveSettings();
+  };
+
+  // Settings toggle: tab close protection ("Leave site?" prompt), default off, saved in localStorage
+  $('tg-tp').checked = !!st.tp;
+  $('tg-tp').onchange = function (e) {
+    st.tp = e.target.checked;
+    showToast(st.tp ? 'Tab close protection ON' : 'Tab close protection OFF');
     saveSettings();
   };
 
