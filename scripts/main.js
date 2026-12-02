@@ -134,7 +134,6 @@
       { key: '', btn: 1 }
     ],
     acBtn: 0,              // click type the AutoClicker is currently using (0 left, 1 middle, 2 right)
-    acToastAt: 0,          // throttle AutoClicker click notifications
     acHideKey: 'Digit3',   // Toggle visibility on AutoClicker macro options screen
     hubKey: 'Digit1',      // Toggle framework main control dashboard visibility
     aiKey: 'Digit2',       // Interactive dynamic panel chatbot assistant toggle keybind
@@ -665,16 +664,7 @@
             data.element.dispatchEvent(new data.win.MouseEvent('contextmenu', evtProps));
           }
 
-          // Show which bound key triggered this click type, without flooding the screen.
-          var now = Date.now();
-          if (now - st.acToastAt >= 900) {
-            var slot = st.acSlots.find(function (s) { return s.btn === bt && s.key; });
-            if (slot) {
-              var eventType = bt === 0 ? 'Left Click' : (bt === 1 ? 'Middle Click' : 'Right Click');
-              showToast(bindLabel(slot.key) + ' activated — ' + eventType);
-              st.acToastAt = now;
-            }
-          }
+
         } catch (e) {
           if (st.acBtn === 0) data.element.click();
         }
@@ -1003,25 +993,22 @@
   };
 
   var fireBind = function (item) {
-  if (!item) return;
-
-  var isAC = item.label.indexOf('AutoClicker slot ') === 0;
-
-  // Don't show a success toast if AutoClicker is disabled.
-  if (isAC && !tgAc.checked) return;
-
-  item.act();
-
-  if (isAC) {
-    var index = parseInt(item.label.replace('AutoClicker slot ', ''), 10) - 1;
-    var slot = st.acSlots[index];
-
-    if (slot) {
-      var mouseName = ['Left Click', 'Middle Click', 'Right Click'][slot.btn];
-      showToast(bindLabel(item.get()) + ' activated — ' + mouseName);
-    }
-  }
-};
+      if (!item) return;
+      var isAC = item.label.indexOf('AutoClicker slot ') === 0;
+      if (isAC && !tgAc.checked) return;
+    
+      item.act();
+    
+      if (isAC) {
+        var index = parseInt(item.label.replace('AutoClicker slot ', ''), 10) - 1;
+        var slot = st.acSlots[index];
+        if (slot) {
+          var mouseName = CLICK_NAMES[slot.btn] + ' Click';
+          var stateTxt = st.ac ? 'ON' : 'OFF';
+          showToast('AutoClicker ' + stateTxt + ' (' + bindLabel(item.get()) + ' — ' + mouseName + ')');
+        }
+      }
+    };
 
   var typingInPage = function () {
     var a = document.activeElement;
@@ -2808,9 +2795,14 @@ $('tg-fdark').onchange = function (e) {
 
   // ───────────────────────── Floating buttons (always on mobile, optional on computer) ─────────────────────────
   acFab = mkFab('CLICK', 120, function () {
-    if (tgAc.checked) setAc(!st.ac);
-    else showToast('Turn on AutoClicker in Scripts first.');
-  });
+      if (tgAc.checked) {
+        setAc(!st.ac);
+        showToast('AutoClicker ' + (st.ac ? 'ON' : 'OFF') + ' (' + CLICK_NAMES[st.acBtn] + ' Click)');
+      } else {
+        showToast('Turn on AutoClicker in Scripts first.');
+      }
+    });
+
   var acpFab = mkFab('PANEL', 176, function () {
     acOvl.style.display = acOvl.style.display === 'none' ? 'block' : 'none';
   });
@@ -2992,3 +2984,4 @@ $('tg-fdark').onchange = function (e) {
     );
   };
 })();
+
