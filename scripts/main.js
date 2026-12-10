@@ -374,11 +374,45 @@
     el('span', { c: 'nova-ttl', style: 'font-size:14.5px', t: 'Groq Chatbot' }),
     el('div', { c: 'nova-hbtns' }, [aiMin])
   ]);
+  var aiPageToggle = el('input', { type: 'checkbox', id: 'tg-ai-page' });
+  var aiPageRow = el('div', { style: 'display:flex;justify-content:space-between;align-items:center;padding:2px 2px 4px;' }, [
+    el('span', { style: 'font-size:12px;font-weight:700;color:var(--sub);', t: 'Read Page' }),
+    el('label', { c: 'nova-sw' }, [
+      aiPageToggle,
+      
+      el('span', { c: 'nova-sl' })
+    ])
+  ]);
+  
   var aiModelSelect = el('select', { id: 'sel-ai-model', c: 'nova-select' }, [el('option', { value: 'loading', t: 'Fetching models...' })]);
   var aiChatArea = el('div', { c: 'ai-chat-area' });
   var aiInput = el('input', { type: 'text', c: 'nova-in', placeholder: 'Ask AI...' });
   var aiSendBtn = el('button', { c: 'nova-kbtn', style: 'width:65px', t: 'Send' });
-  var aiControls = el('div', { c: 'ai-controls' }, [aiModelSelect]);
+  var aiControls = el('div', { c: 'ai-controls' }, [aiPageRow, aiModelSelect]);
+    var aiLimitVal = 12000;
+  var aiLimitLbl = el('span', { style: 'font-size:11px;color:var(--sub);', t: 'Max chars: 12000' });
+  var aiLimitRng = el('input', {
+    type: 'range',
+    c: 'nova-rng',
+    min: '2000',
+    max: '30000',
+    step: '1000',
+    value: '12000'
+  });
+  aiLimitRng.oninput = function () {
+    aiLimitVal = parseInt(aiLimitRng.value, 10);
+    aiLimitLbl.textContent = 'Max chars: ' + aiLimitVal;
+  };
+  var aiLimitRow = el('div', { style: 'display:none;flex-direction:column;gap:4px;padding:2px;' }, [aiLimitLbl, aiLimitRng]);
+
+  // Show the truncation slider only when "Read Page" is turned on
+  aiPageToggle.onchange = function () {
+    aiLimitRow.style.display = aiPageToggle.checked ? 'flex' : 'none';
+  };
+
+  // Update aiControls to include aiLimitRow:
+  var aiControls = el('div', { c: 'ai-controls' }, [aiPageRow, aiLimitRow, aiModelSelect]);
+
   var aiInputWrap = el('div', { c: 'ai-input-wrap' }, [aiInput, aiSendBtn]);
   var aiOvl = el('div', { id: 'nova-ai-ovl', c: 'nova-box dark' }, [aiHdr, aiControls, aiChatArea, aiInputWrap]);
   shadow.appendChild(aiOvl);
@@ -879,6 +913,30 @@
     }
   };
 
+  var getPageText = function () {
+    if (!document.body) return '';
+    var clone = document.body.cloneNode(true);
+
+    // Strip noisy or non-content elements before extracting text
+    var noisy = clone.querySelectorAll('script, style, noscript, iframe, svg, nav, footer, aside, [aria-hidden="true"], #novascriptin-host');
+    noisy.forEach(function (node) { node.remove(); });
+
+    var clean = (clone.innerText || clone.textContent || '')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    var MAX_CHARS = 12000; // Adjust this limit based on the Groq model's context size
+    if (clean.length <= MAX_CHARS) return clean;
+
+    // Truncate at the last space before MAX_CHARS so words aren't cut in half
+    var cut = clean.slice(0, MAX_CHARS);
+    var lastSpace = cut.lastIndexOf(' ');
+    if (lastSpace > MAX_CHARS * 0.8) {
+      cut = cut.slice(0, lastSpace);
+    }
+    return cut + '... [TRUNCATED]';
+  };
+
   var handleAiSend = function () {
     var query = aiInput.value.trim();
     if (!query) return;
@@ -897,6 +955,10 @@
       chosenModel = 'llama-3.3-70b-versatile';
     }
 
+    var finalPrompt = aiPageToggle.checked
+      ? 'PAGE: (' + getPageText() + ') QUESTION: (' + query + ')'
+      : query;
+
     appendAiMsg('Thinking...', 'bot');
     var trackingBotMsg = aiChatArea.lastChild;
 
@@ -908,7 +970,7 @@
       },
       body: JSON.stringify({
         model: chosenModel,
-        messages: [{ role: 'user', content: query }],
+        messages: [{ role: 'user', content: finalPrompt }],
         temperature: 0.7
       })
     })
@@ -2180,7 +2242,7 @@ $('tg-fdark').onchange = function (e) {
     else ty.stop();
   };
 
-  // ───────────────────────── Right-click settings popups ─────────────────────────
+// ───────────────────────── Right-click settings popups ─────────────────────────
   var mkPop = function (title) {
     var x = el('button', { c: 'nova-cls', t: 'X' });
     var h = el('div', { c: 'nova-hdr' }, [el('span', { c: 'nova-ttl', style: 'font-size:14.5px', t: title }), x]);
@@ -3045,4 +3107,3 @@ $('tg-fdark').onchange = function (e) {
     );
   };
 })();
-
