@@ -91,6 +91,16 @@
     '.ai-msg.user,.ai-msg.bot{white-space:pre-wrap;flex-shrink:0}' +
     '.ai-msg.user::selection{background:var(--bg);color:var(--ac)}.ai-msg.bot::selection{background:var(--ac);color:var(--bg)}' +
     '.nova-box button.ai-copy{display:block;margin:6px 0 0 auto;padding:3px 10px;border:none;border-radius:8px;background:var(--bg);color:var(--ac);font-size:11px;font-weight:700;cursor:pointer;-webkit-user-select:none !important;user-select:none !important}';
+  // The reply text lives in a child <span>, which the "no selection" rule above also hit
+  css.textContent +=
+    '.nova-box .ai-msg *:not(button){-webkit-user-select:text !important;user-select:text !important;-webkit-touch-callout:default;cursor:text}' +
+    '#nova-ai-ovl{height:480px;max-height:85vh}.ai-chat-area{min-height:0}' +
+    '.ai-bar{display:flex;gap:6px}.nova-box .ai-bar button{flex:1;width:auto;padding:5px 4px;font-size:11.5px}' +
+    '.ai-hist{flex:1;min-height:0;overflow-y:auto;margin-bottom:10px;display:none;flex-direction:column;gap:6px;padding:2px}' +
+    '.ai-hrow{display:flex;gap:4px;align-items:center;flex-shrink:0;padding:4px;border-radius:10px;border:1px solid rgba(150,150,150,.2)}.ai-hrow.on{border-color:var(--ac)}' +
+    '.nova-box .ai-hrow button{border:none;background:transparent;color:var(--sub);font-size:11px;font-weight:700;cursor:pointer;padding:4px}' +
+    '.nova-box .ai-hrow button.ai-hname{flex:1;min-width:0;text-align:left;color:var(--txt);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
+    '.ai-hrow input{flex:1;min-width:0}';
   shadow.appendChild(css);
 
   // Block right-click menu, text selection and dragging on all Nova UI
@@ -408,13 +418,32 @@
   // Show the truncation slider only when "Read Page" is turned on
   aiPageToggle.onchange = function () {
     aiLimitRow.style.display = aiPageToggle.checked ? 'flex' : 'none';
+    if (!aiPageToggle.checked) aiSpotToggle.checked = false;
   };
 
-  // Update aiControls to include aiLimitRow:
-  var aiControls = el('div', { c: 'ai-controls' }, [aiPageRow, aiLimitRow, aiModelSelect]);
+  var aiSpotToggle = el('input', { type: 'checkbox', id: 'tg-ai-spot' });
+  var aiSpotRow = el('div', { style: 'display:flex;justify-content:space-between;align-items:center;padding:0 2px;' }, [
+    el('span', { style: 'font-size:11px;font-weight:600;color:var(--sub);', t: 'Read at Spot (on screen only)' }),
+    el('label', { c: 'nova-sw', style: 'zoom:.75' }, [aiSpotToggle, el('span', { c: 'nova-sl' })])
+  ]);
+  // Read at Spot needs Read Page, so keep the two in step
+  aiSpotToggle.onchange = function () {
+    if (aiSpotToggle.checked && !aiPageToggle.checked) {
+      aiPageToggle.checked = true;
+      aiPageToggle.onchange();
+    }
+  };
+
+  var aiNewBtn = el('button', { c: 'nova-kbtn', t: 'New chat' });
+  var aiRestartBtn = el('button', { c: 'nova-kbtn', t: 'Restart' });
+  var aiHistBtn = el('button', { c: 'nova-kbtn', t: 'History' });
+  var aiBar = el('div', { c: 'ai-bar' }, [aiNewBtn, aiRestartBtn, aiHistBtn]);
+  var aiHist = el('div', { c: 'ai-hist' });
+
+  var aiControls = el('div', { c: 'ai-controls' }, [aiBar, aiPageRow, aiSpotRow, aiLimitRow, aiModelSelect]);
 
   var aiInputWrap = el('div', { c: 'ai-input-wrap' }, [aiInput, aiSendBtn]);
-  var aiOvl = el('div', { id: 'nova-ai-ovl', c: 'nova-box dark' }, [aiHdr, aiControls, aiChatArea, aiInputWrap]);
+  var aiOvl = el('div', { id: 'nova-ai-ovl', c: 'nova-box dark' }, [aiHdr, aiControls, aiChatArea, aiHist, aiInputWrap]);
   shadow.appendChild(aiOvl);
 
   // Clock / Scratchpad / Crosshair overlays
@@ -819,6 +848,190 @@
     msg.appendChild(btn);
   };
 
+  // ----- Chat history (localStorage of the site Nova runs on) -----
+  var CHATKEY = 'novascriptin:chats';
+  var newChat = function () {
+    return { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: 'New chat', msgs: [] };
+  };
+  var chats = (function () {
+    try {
+      var v = JSON.parse(window.localStorage.getItem(CHATKEY));
+      var list = v.list.filter(function (c) { return c && c.id && Array.isArray(c.msgs); });
+      if (list.length) return { cur: v.cur, list: list };
+    } catch (e) {}
+    return { cur: '', list: [] };
+  })();
+  var curChat = function () {
+    var c = chats.list.filter(function (x) { return x.id === chats.cur; })[0];
+    if (!c) {
+      c = chats.list[0];
+      if (!c) { c = newChat(); chats.list.push(c); }
+      chats.cur = c.id;
+    }
+    return c;
+  };
+  var saveChats = function () {
+    try { window.localStorage.setItem(CHATKEY, JSON.stringify(chats)); }
+    catch (e) { showToast("Couldn't save chats (storage full or blocked on this site)."); }
+  };
+
+  var renderChat = function () {
+    aiChatArea.replaceChildren();
+    curChat().msgs.forEach(function (m) {
+      appendAiMsg(m.t, m.r);
+      if (m.r === 'bot') addCopyBtn(aiChatArea.lastChild, m.t);
+    });
+    aiChatArea.scrollTop = aiChatArea.scrollHeight;
+  };
+
+  var showHist = function (on) {
+    aiHist.style.display = on ? 'flex' : 'none';
+    aiChatArea.style.display = on ? 'none' : 'flex';
+    aiHistBtn.textContent = on ? 'Back' : 'History';
+    if (on) renderHist();
+    else aiChatArea.scrollTop = aiChatArea.scrollHeight;
+  };
+
+  var renderHist = function () {
+    aiHist.replaceChildren();
+    chats.list.forEach(function (c) {
+      var name = el('button', { c: 'ai-hname', t: c.name, title: c.name });
+      var ren = el('button', { t: 'Rename' });
+      var del = el('button', { t: 'Delete', style: 'color:#e53e3e' });
+      var row = el('div', { c: 'ai-hrow' + (c.id === chats.cur ? ' on' : '') }, [name, ren, del]);
+      name.onclick = function () {
+        chats.cur = c.id;
+        saveChats();
+        renderChat();
+        showHist(false);
+      };
+      ren.onclick = function () {
+        var inp = el('input', { type: 'text', c: 'nova-in', value: c.name, maxLength: 60 });
+        var done = 0;
+        var finish = function (keep) {
+          if (done) return;
+          done = 1;
+          if (keep && inp.value.trim()) { c.name = inp.value.trim(); saveChats(); }
+          renderHist();
+        };
+        inp.onkeydown = function (e) {
+          e.stopPropagation();
+          if (e.key === 'Enter') finish(true);
+          if (e.key === 'Escape') finish(false);
+        };
+        inp.onkeyup = function (e) { e.stopPropagation(); };
+        inp.onblur = function () { finish(true); };
+        row.replaceChild(inp, name);
+        ren.style.display = 'none';
+        del.style.display = 'none';
+        inp.focus();
+        inp.select();
+      };
+      del.onclick = function () {
+        askConfirm('Delete chat?', '"' + c.name + '" will be gone for good.', 'Delete', function () {
+          chats.list = chats.list.filter(function (x) { return x !== c; });
+          curChat();
+          saveChats();
+          renderChat();
+          renderHist();
+        });
+      };
+      aiHist.appendChild(row);
+    });
+  };
+
+  aiNewBtn.onclick = function () {
+    if (curChat().msgs.length) {
+      var c = newChat();
+      chats.list.unshift(c);
+      chats.cur = c.id;
+      saveChats();
+    }
+    renderChat();
+    showHist(false);
+  };
+  aiRestartBtn.onclick = function () {
+    var restart = function () {
+      var c = curChat();
+      c.msgs = [];
+      saveChats();
+      renderChat();
+      showHist(false);
+    };
+    if (!curChat().msgs.length) return restart();
+    askConfirm('Restart chat?', 'This clears all messages in the current chat.', 'Restart', restart);
+  };
+  aiHistBtn.onclick = function () { showHist(aiHist.style.display !== 'flex'); };
+  renderChat();
+
+  // Sites that block selecting/copying can't cancel it inside chat messages
+  ['selectstart', 'mousedown', 'copy'].forEach(function (t) {
+    gOn(window, t, function (e) {
+      if (t === 'mousedown' && e.button !== 0) return;
+      var inMsg = e.composedPath().some(function (n) { return n.classList && n.classList.contains('ai-msg'); });
+      if (inMsg && e.composedPath()[0].tagName !== 'BUTTON') e.stopImmediatePropagation();
+    }, true);
+  });
+
+  // ----- Read at Spot: only the text currently visible in the window -----
+  var getScreenText = function () {
+    var vw = document.documentElement.clientWidth || window.innerWidth;
+    var vh = window.innerHeight;
+    var out = [], clips = new Map(), range = document.createRange();
+
+    // Visible area for an element: the window, cut down by any scrolling / clipping parents
+    var clipOf = function (e) {
+      if (!e || e === document.body || e === document.documentElement) return { l: 0, t: 0, r: vw, b: vh };
+      var c = clips.get(e);
+      if (c) return c;
+      c = clipOf(e.parentElement || (e.getRootNode && e.getRootNode().host));
+      var cs = getComputedStyle(e);
+      if (cs.display !== 'contents' && (cs.overflowX !== 'visible' || cs.overflowY !== 'visible')) {
+        var r = e.getBoundingClientRect();
+        c = { l: Math.max(c.l, r.left), t: Math.max(c.t, r.top), r: Math.min(c.r, r.right), b: Math.min(c.b, r.bottom) };
+      }
+      clips.set(e, c);
+      return c;
+    };
+    var onScreen = function (r, c) {
+      var x = r.left + r.width / 2, y = r.top + r.height / 2;
+      return r.width > 0 && r.height > 0 && x >= c.l && x <= c.r && y >= c.t && y <= c.b;
+    };
+
+    var readText = function (node, parent) {
+      var text = node.nodeValue;
+      if (!parent || !text.trim()) return;
+      var box = parent;
+      while (box.parentElement && getComputedStyle(box).display === 'contents') box = box.parentElement;
+      if (box.checkVisibility ? !box.checkVisibility({ opacityProperty: true, visibilityProperty: true }) : getComputedStyle(box).visibility === 'hidden') return;
+      var c = clipOf(parent);
+      range.selectNodeContents(node);
+      var rects = Array.prototype.slice.call(range.getClientRects());
+      var seen = rects.filter(function (r) { return onScreen(r, c); }).length;
+      if (!seen) return;
+      if (seen === rects.length) { out.push(text); return; }
+      // Partly scrolled off: keep only the words that are in view
+      var re = /\S+/g, m, words = [];
+      while ((m = re.exec(text))) {
+        range.setStart(node, m.index);
+        range.setEnd(node, m.index + m[0].length);
+        if (onScreen(range.getBoundingClientRect(), c)) words.push(m[0]);
+      }
+      if (words.length) out.push(words.join(' '));
+    };
+
+    var walk = function (node, parent) {
+      if (node.nodeType === 3) { readText(node, parent); return; }
+      if (node.nodeType !== 1 || node === host || /^(SCRIPT|STYLE|NOSCRIPT|SVG|IFRAME|TEXTAREA|SELECT)$/i.test(node.tagName)) return;
+      if (node.shadowRoot) Array.prototype.forEach.call(node.shadowRoot.childNodes, function (n) { walk(n, node); });
+      Array.prototype.forEach.call(node.childNodes, function (n) { walk(n, node); });
+    };
+    if (document.body) walk(document.body, null);
+
+    var clean = out.join(' ').replace(/\s+/g, ' ').trim();
+    return clean.length <= aiLimitVal ? clean : clean.slice(0, aiLimitVal) + '... [TRUNCATED]';
+  };
+
   var populateModelsDropdown = function (modelsList) {
     aiModelSelect.innerHTML = '';
     var textModels = [];
@@ -942,6 +1155,7 @@
     if (!query) return;
     aiInput.value = '';
 
+    showHist(false);
     appendAiMsg(query, 'user');
 
     if (!st.groqKey) {
@@ -955,9 +1169,16 @@
       chosenModel = 'llama-3.3-70b-versatile';
     }
 
-    var finalPrompt = aiPageToggle.checked
-      ? 'PAGE: (' + getPageText() + ') QUESTION: (' + query + ')'
-      : query;
+    var finalPrompt = !aiPageToggle.checked
+      ? query
+      : aiSpotToggle.checked
+        ? 'TEXT CURRENTLY ON SCREEN: (' + getScreenText() + ') QUESTION: (' + query + ')'
+        : 'PAGE: (' + getPageText() + ') QUESTION: (' + query + ')';
+
+    var chat = curChat();
+    if (!chat.msgs.length && chat.name === 'New chat') chat.name = query.slice(0, 40);
+    chat.msgs.push({ r: 'user', t: query });
+    saveChats();
 
     appendAiMsg('Thinking...', 'bot');
     var trackingBotMsg = aiChatArea.lastChild;
@@ -977,7 +1198,15 @@
     .then(function (res) { return res.json(); })
     .then(function (data) {
       if (data.choices && data.choices[0] && data.choices[0].message) {
-        addCopyBtn(trackingBotMsg, data.choices[0].message.content || '');
+        var reply = data.choices[0].message.content || '';
+        addCopyBtn(trackingBotMsg, reply);
+        // Skip saving if that chat was restarted or deleted while waiting
+        if (chats.list.indexOf(chat) > -1 && chat.msgs.some(function (m) { return m.t === query; })) {
+          chat.msgs.push({ r: 'bot', t: reply });
+          saveChats();
+          // You left and came back to this chat while it was thinking
+          if (chats.cur === chat.id && !trackingBotMsg.isConnected) renderChat();
+        }
       } else if (data.error && data.error.message) {
         trackingBotMsg.textContent = 'Groq Error: ' + data.error.message;
       } else {
