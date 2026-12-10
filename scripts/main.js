@@ -610,6 +610,59 @@
   drag(ovl, ovl);
   drag(acOvl, acHdr);
   drag(aiOvl, aiHdr);
+
+  // Resize the AI window from its top-left or bottom-right corner (size is saved on this site)
+  var AISIZEKEY = 'novascriptin:aisize';
+  var aiSize = function (w, h) {
+    aiOvl.style.maxHeight = 'none';
+    aiOvl.style.width = w + 'px';
+    aiOvl.style.height = h + 'px';
+  };
+  try {
+    var sz = JSON.parse(window.localStorage.getItem(AISIZEKEY));
+    if (sz.w && sz.h) aiSize(Math.min(sz.w, window.innerWidth), Math.min(sz.h, window.innerHeight));
+  } catch (e) {}
+  ['tl', 'br'].forEach(function (corner) {
+    var tl = corner === 'tl';
+    var grip = el('div', {
+      style: 'position:absolute;width:' + (isTouch ? 28 : 16) + 'px;height:' + (isTouch ? 28 : 16) + 'px;touch-action:none;opacity:.7;z-index:10;' +
+        (tl
+          ? 'left:5px;top:5px;cursor:nwse-resize;border-left:3px solid var(--sub);border-top:3px solid var(--sub);border-top-left-radius:8px'
+          : 'right:5px;bottom:5px;cursor:nwse-resize;border-right:3px solid var(--sub);border-bottom:3px solid var(--sub);border-bottom-right-radius:8px')
+    });
+    var start = null;
+    grip.onpointerdown = function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      var r = aiOvl.getBoundingClientRect();
+      start = { x: e.clientX, y: e.clientY, r: r };
+      // pin by left/top so the opposite corner stays put
+      aiOvl.style.right = 'auto';
+      aiOvl.style.bottom = 'auto';
+      aiOvl.style.left = r.left + 'px';
+      aiOvl.style.top = r.top + 'px';
+      try { grip.setPointerCapture(e.pointerId); } catch (x) {}
+    };
+    grip.onpointermove = function (e) {
+      if (!start) return;
+      var r = start.r, dir = tl ? -1 : 1;
+      var maxW = tl ? r.right : window.innerWidth - r.left;
+      var maxH = tl ? r.bottom : window.innerHeight - r.top;
+      var w = Math.min(maxW, Math.max(260, r.width + dir * (e.clientX - start.x)));
+      var h = Math.min(maxH, Math.max(320, r.height + dir * (e.clientY - start.y)));
+      aiSize(w, h);
+      if (tl) {
+        aiOvl.style.left = (r.right - w) + 'px';
+        aiOvl.style.top = (r.bottom - h) + 'px';
+      }
+    };
+    grip.onpointerup = grip.onpointercancel = function () {
+      if (!start) return;
+      start = null;
+      try { window.localStorage.setItem(AISIZEKEY, JSON.stringify({ w: aiOvl.offsetWidth, h: aiOvl.offsetHeight })); } catch (e) {}
+    };
+    aiOvl.appendChild(grip);
+  });
   drag(clk, clk);
   drag(noteOvl, noteHdr);
 
