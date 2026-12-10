@@ -820,8 +820,298 @@
     } catch (e) {}
   };
 
+  // ───────────────────────── Markdown + LaTeX math (built in, no CDN, no innerHTML) ─────────────────────────
+  css.textContent +=
+    '.nova-box .ai-md{white-space:normal;line-height:1.45}.ai-md>*{margin:0 0 7px}.ai-md>:last-child{margin-bottom:0}' +
+    '.ai-md ul,.ai-md ol{padding-left:18px}.ai-md h4{font-size:13.5px}.ai-md hr{border:none;border-top:1px solid var(--sub)}' +
+    '.ai-md blockquote{border-left:3px solid var(--ac);padding-left:8px;color:var(--sub)}.ai-md a{color:var(--ac)}' +
+    '.nova-box .ai-md code,.nova-box .ai-md pre{font-family:monospace;font-size:11.5px}' +
+    '.ai-md code{background:rgba(127,127,127,.2);padding:1px 4px;border-radius:4px}' +
+    '.ai-code{background:#11141a;color:#e2e8f0;border-radius:9px;overflow:hidden}' +
+    '.ai-chead{display:flex;justify-content:space-between;align-items:center;padding:3px 5px 3px 9px;font-size:10.5px;color:#a0aec0;background:#1b1f27}' +
+    '.nova-box .ai-chead button.ai-copy{margin:0}' +
+    '.ai-code pre{margin:0;padding:9px;overflow-x:auto;white-space:pre}.ai-md pre code{background:none;padding:0}' +
+    '.ai-scroll{overflow-x:auto;overflow-y:hidden}.ai-md table{border-collapse:collapse;font-size:11.5px}' +
+    '.ai-md th,.ai-md td{border:1px solid rgba(127,127,127,.5);padding:3px 7px}' +
+    '.nova-box math{font-family:math}.ai-mathblock{overflow-x:auto;overflow-y:hidden;padding:4px 0;text-align:center}';
+
+  var MATH_SYM = {
+    alpha: 'α', beta: 'β', gamma: 'γ', delta: 'δ', epsilon: 'ϵ', varepsilon: 'ε', zeta: 'ζ', eta: 'η', theta: 'θ', iota: 'ι', kappa: 'κ', lambda: 'λ', mu: 'μ', nu: 'ν', xi: 'ξ', pi: 'π', rho: 'ρ', sigma: 'σ', tau: 'τ', upsilon: 'υ', phi: 'ϕ', varphi: 'φ', chi: 'χ', psi: 'ψ', omega: 'ω',
+    Gamma: 'Γ', Delta: 'Δ', Theta: 'Θ', Lambda: 'Λ', Xi: 'Ξ', Pi: 'Π', Sigma: 'Σ', Phi: 'Φ', Psi: 'Ψ', Omega: 'Ω',
+    times: '×', cdot: '⋅', div: '÷', pm: '±', mp: '∓', le: '≤', leq: '≤', ge: '≥', geq: '≥', ne: '≠', neq: '≠', approx: '≈', equiv: '≡', sim: '∼', propto: '∝',
+    infty: '∞', partial: '∂', nabla: '∇', to: '→', rightarrow: '→', leftarrow: '←', Rightarrow: '⇒', Leftarrow: '⇐', implies: '⟹', iff: '⟺', leftrightarrow: '↔', mapsto: '↦',
+    in: '∈', notin: '∉', subset: '⊂', subseteq: '⊆', supset: '⊃', cup: '∪', cap: '∩', emptyset: '∅', forall: '∀', exists: '∃', neg: '¬', land: '∧', lor: '∨',
+    ldots: '…', dots: '…', cdots: '⋯', vdots: '⋮', circ: '∘', degree: '°', angle: '∠', perp: '⊥', parallel: '∥', mid: '∣', setminus: '∖',
+    langle: '⟨', rangle: '⟩', lfloor: '⌊', rfloor: '⌋', lceil: '⌈', rceil: '⌉', lbrace: '{', rbrace: '}'
+  };
+  var MATH_BIG = { sum: '∑', prod: '∏', int: '∫', iint: '∬', oint: '∮', bigcup: '⋃', bigcap: '⋂' };
+  var MATH_FN = /^(sin|cos|tan|cot|sec|csc|arcsin|arccos|arctan|sinh|cosh|tanh|log|ln|exp|lim|max|min|sup|inf|det|gcd|deg|dim|ker|mod)$/;
+  var MATH_ACC = { hat: '^', bar: '¯', overline: '¯', vec: '→', dot: '˙', ddot: '¨', tilde: '~' };
+  var MATH_ENV = { pmatrix: ['(', ')'], bmatrix: ['[', ']'], Bmatrix: ['{', '}'], vmatrix: ['|', '|'], cases: ['{', ''] };
+
+  var mEl = function (tag, kids, text) {
+    var n = document.createElementNS('http://www.w3.org/1998/Math/MathML', tag);
+    if (text != null) n.textContent = text;
+    (kids || []).forEach(function (k) { n.appendChild(k); });
+    return n;
+  };
+
+  var texToMath = function (src, block) {
+    var tk = src.match(/\\[a-zA-Z]+|\\[\s\S]|\d+(?:\.\d+)?|\s+|[\s\S]/g) || [];
+    var p = 0, depth = 0;
+    var space = function () { while (p < tk.length && /^\s+$/.test(tk[p])) p++; };
+    var raw = function () { // literal {...} contents, for \text and environment names
+      space();
+      if (tk[p] !== '{') return tk[p++] || '';
+      var d = 0, out = '';
+      while (p < tk.length) {
+        var t = tk[p++];
+        if (t === '{') { if (d++) out += t; }
+        else if (t === '}') { if (!--d) break; out += t; }
+        else out += t;
+      }
+      return out;
+    };
+    var row = function (stop) {
+      var out = [];
+      for (;;) {
+        space();
+        if (p >= tk.length || stop(tk[p])) break;
+        out.push(scripted());
+      }
+      return mEl('mrow', out);
+    };
+    var arg = function () { space(); return p < tk.length ? atom() : mEl('mrow'); };
+    var fence = function (c) { return mEl('mo', null, c); };
+    var delim = function () {
+      space();
+      var t = tk[p++] || '';
+      if (t === '.') return '';
+      if (t[0] === '\\') return t === '\\|' ? '‖' : MATH_SYM[t.slice(1)] || t.slice(1);
+      return t;
+    };
+    var atom = function () {
+      if (++depth > 60) throw new Error('too deep');
+      var n = one();
+      depth--;
+      return n;
+    };
+    var one = function () {
+      var t = tk[p++];
+      if (t === '{') { var g = row(function (x) { return x === '}'; }); p++; return g; }
+      if (/^\d/.test(t)) return mEl('mn', null, t);
+      if (/^[a-zA-Z]$/.test(t)) return mEl('mi', null, t);
+      if (t[0] !== '\\') return mEl('mo', null, t === '-' ? '−' : t);
+      var c = t.slice(1);
+      if (/^[dt]?frac$/.test(c)) { var a = arg(); return mEl('mfrac', [a, arg()]); }
+      if (c === 'binom') {
+        var top = arg(), f = mEl('mfrac', [top, arg()]);
+        f.setAttribute('linethickness', '0');
+        return mEl('mrow', [fence('('), f, fence(')')]);
+      }
+      if (c === 'sqrt') {
+        space();
+        if (tk[p] === '[') {
+          p++;
+          var idx = row(function (x) { return x === ']'; });
+          p++;
+          return mEl('mroot', [arg(), idx]);
+        }
+        return mEl('msqrt', [arg()]);
+      }
+      if (/^(text|textbf|textit|mathrm|operatorname)$/.test(c)) return mEl('mtext', null, raw());
+      if (c === 'mathbb') {
+        var l = raw();
+        return mEl('mi', null, { R: 'ℝ', N: 'ℕ', Z: 'ℤ', Q: 'ℚ', C: 'ℂ' }[l] || l);
+      }
+      if (/^(mathbf|boldsymbol|mathit|mathcal|boxed)$/.test(c)) {
+        var s = arg();
+        if (c === 'boxed') s.setAttribute('style', 'border:1px solid;padding:2px 5px');
+        if (c === 'mathbf' || c === 'boldsymbol') s.setAttribute('style', 'font-weight:bold');
+        return s;
+      }
+      if (MATH_ACC[c]) return mEl('mover', [arg(), mEl('mo', null, MATH_ACC[c])]);
+      if (c === 'left') {
+        var open = delim();
+        var inner = row(function (x) { return x === '\\right'; });
+        p++;
+        return mEl('mrow', [fence(open), inner, fence(delim())]);
+      }
+      if (c === 'begin') {
+        var env = raw(), rows = [], cells = [];
+        if (env === 'array') raw();
+        for (;;) {
+          var cell = row(function (x) { return x === '&' || x === '\\\\' || x === '\\end'; });
+          var sep = tk[p++];
+          if (cell.childNodes.length || sep === '&') cells.push(mEl('mtd', [cell]));
+          if (sep !== '&') {
+            if (cells.length) rows.push(mEl('mtr', cells));
+            cells = [];
+          }
+          if (sep === undefined || sep === '\\end') break;
+        }
+        raw();
+        var br = MATH_ENV[env] || ['', ''];
+        return mEl('mrow', [fence(br[0]), mEl('mtable', rows), fence(br[1])]);
+      }
+      if (MATH_BIG[c]) return mEl('mo', null, MATH_BIG[c]);
+      if (MATH_FN.test(c)) return mEl('mi', null, c);
+      if (MATH_SYM[c]) return mEl(/^[α-ωϵϕφΑ-Ω]$/.test(MATH_SYM[c]) ? 'mi' : 'mo', null, MATH_SYM[c]);
+      if (/^(,|;|:| |quad|qquad)$/.test(c)) {
+        var sp = mEl('mspace');
+        sp.setAttribute('width', c === 'qquad' ? '2em' : c === 'quad' ? '1em' : '0.25em');
+        return sp;
+      }
+      if (/^(!|displaystyle|limits|big|Big|bigg|Bigg|\\)$/.test(c)) return mEl('mrow');
+      if (c.length === 1) return mEl('mo', null, c);
+      return mEl('mtext', null, t); // unknown command: show it as typed
+    };
+    var scripted = function () {
+      var big = /^\\(sum|prod|bigcup|bigcap|lim|max|min)$/.test(tk[p]);
+      var base = atom(), sub = null, sup = null;
+      for (;;) {
+        space();
+        if (tk[p] === '_') { p++; sub = arg(); }
+        else if (tk[p] === '^') { p++; sup = arg(); }
+        else if (tk[p] === "'") { p++; sup = mEl('mo', null, '′'); }
+        else break;
+      }
+      var uo = big && block;
+      if (sub && sup) return mEl(uo ? 'munderover' : 'msubsup', [base, sub, sup]);
+      if (sub) return mEl(uo ? 'munder' : 'msub', [base, sub]);
+      if (sup) return mEl(uo ? 'mover' : 'msup', [base, sup]);
+      return base;
+    };
+    try {
+      var m = mEl('math', [row(function () { return false; })]);
+      if (block) m.setAttribute('display', 'block');
+      return m;
+    } catch (e) {
+      return document.createTextNode(src);
+    }
+  };
+
+  var INLINE_RE = /`([^`\n]+)`|\\\(([\s\S]+?)\\\)|\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\$([^\s$](?:[^$\n]*[^\s$])?)\$(?!\d)|\*\*([^\n]+?)\*\*|\*([^\s*](?:[^*\n]*[^\s*])?)\*|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/;
+
+  var mdInline = function (parent, text) {
+    var m;
+    while ((m = INLINE_RE.exec(text))) {
+      if (m.index) parent.appendChild(document.createTextNode(text.slice(0, m.index)));
+      var node;
+      if (m[1] != null) node = el('code', { t: m[1] });
+      else if (m[2] != null || m[5] != null) node = texToMath(m[2] != null ? m[2] : m[5], false);
+      else if (m[3] != null || m[4] != null) node = texToMath(m[3] != null ? m[3] : m[4], true);
+      else if (m[8] != null) node = el('a', { t: m[8], href: m[9], target: '_blank', rel: 'noopener noreferrer' });
+      else {
+        node = el(m[6] != null ? 'strong' : 'em');
+        mdInline(node, m[6] != null ? m[6] : m[7]);
+      }
+      parent.appendChild(node);
+      text = text.slice(m.index + m[0].length);
+    }
+    if (text) parent.appendChild(document.createTextNode(text));
+  };
+
+  var codeBlock = function (lang, code) {
+    var btn = el('button', { c: 'ai-copy', t: 'Copy' });
+    var pre = el('pre', 0, [el('code', { t: code })]);
+    var done = function (ok) {
+      btn.textContent = ok ? 'Copied' : 'Select & copy';
+      if (!ok) selectMsg(pre);
+      setTimeout(function () { btn.textContent = 'Copy'; }, 1500);
+    };
+    btn.onclick = function () {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(code).then(function () { done(true); }, function () { done(legacyCopy(code)); });
+      } else done(legacyCopy(code));
+    };
+    return el('div', { c: 'ai-code' }, [el('div', { c: 'ai-chead' }, [el('span', { t: lang || 'code' }), btn]), pre]);
+  };
+
+  var renderMd = function (src) {
+    var root = el('div', { c: 'ai-md' });
+    var lines = String(src).replace(/\r\n?/g, '\n').split('\n');
+    var i = 0, m;
+    var LIST = /^\s*([-*+]|\d+[.)])\s+(.*)$/;
+    var START = /^\s*(```|\$\$|\\\[|#{1,6}\s|>|[-*+]\s|\d+[.)]\s)/;
+    var cellsOf = function (l) { return l.trim().replace(/^\||\|$/g, '').split('|'); };
+    var add = function (tag, text) {
+      var n = el(tag);
+      mdInline(n, text);
+      root.appendChild(n);
+    };
+    while (i < lines.length) {
+      var line = lines[i];
+      if (!line.trim()) { i++; continue; }
+
+      if ((m = /^\s*```\s*([^\s`]*)/.exec(line))) {
+        var code = [];
+        for (i++; i < lines.length && !/^\s*```\s*$/.test(lines[i]); i++) code.push(lines[i]);
+        i++;
+        root.appendChild(codeBlock(m[1], code.join('\n')));
+        continue;
+      }
+      if ((m = /^\s*(\$\$|\\\[)(.*)$/.exec(line))) {
+        var end = m[1] === '$$' ? '$$' : '\\]';
+        var buf = [], rest = m[2], j = i;
+        while (rest.indexOf(end) < 0 && j + 1 < lines.length) { buf.push(rest); rest = lines[++j]; }
+        var at = rest.indexOf(end);
+        if (at > -1) {
+          buf.push(rest.slice(0, at));
+          root.appendChild(el('div', { c: 'ai-mathblock' }, [texToMath(buf.join('\n'), true)]));
+          var after = rest.slice(at + end.length);
+          if (after.trim()) add('p', after);
+          i = j + 1;
+          continue;
+        }
+      }
+      if ((m = /^\s*#{1,6}\s+(.*)$/.exec(line))) { add('h4', m[1]); i++; continue; }
+      if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) { root.appendChild(el('hr')); i++; continue; }
+
+      if (line.indexOf('|') > -1 && /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/.test(lines[i + 1] || '') && (lines[i + 1] || '').indexOf('|') > -1) {
+        var table = el('table');
+        var addRow = function (l, tag) {
+          var tr = el('tr');
+          cellsOf(l).forEach(function (c) { var td = el(tag); mdInline(td, c.trim()); tr.appendChild(td); });
+          table.appendChild(tr);
+        };
+        addRow(line, 'th');
+        for (i += 2; i < lines.length && lines[i].indexOf('|') > -1; i++) addRow(lines[i], 'td');
+        root.appendChild(el('div', { c: 'ai-scroll' }, [table]));
+        continue;
+      }
+      if ((m = LIST.exec(line))) {
+        var ordered = /\d/.test(m[1]);
+        var list = el(ordered ? 'ol' : 'ul');
+        if (ordered) list.start = parseInt(m[1], 10);
+        while (i < lines.length && (m = LIST.exec(lines[i])) && /\d/.test(m[1]) === ordered) {
+          var li = el('li');
+          mdInline(li, m[2]);
+          list.appendChild(li);
+          i++;
+        }
+        root.appendChild(list);
+        continue;
+      }
+      if (/^\s*>/.test(line)) {
+        var q = [];
+        while (i < lines.length && /^\s*>/.test(lines[i])) q.push(lines[i++].replace(/^\s*>\s?/, ''));
+        add('blockquote', q.join(' '));
+        continue;
+      }
+      var para = el('p');
+      mdInline(para, line);
+      for (i++; i < lines.length && lines[i].trim() && !START.test(lines[i]); i++) {
+        para.appendChild(el('br'));
+        mdInline(para, lines[i]);
+      }
+      root.appendChild(para);
+    }
+    return root;
+  };
+
   var addCopyBtn = function (msg, text) {
-    var body = el('span', { t: text });
+    var body = renderMd(text);
     var btn = el('button', { c: 'ai-copy', t: 'Copy' });
     var timer = 0;
     var done = function (ok) {
