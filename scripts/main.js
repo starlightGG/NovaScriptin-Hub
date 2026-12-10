@@ -1218,12 +1218,42 @@
     catch (e) { showToast("Couldn't save chats (storage full or blocked on this site)."); }
   };
 
+  // "openai/gpt-oss-120b" -> "GPT OSS 120B" (the real id is still what gets sent to the API)
+  var prettyName = function (id) {
+    var words = { gpt: 'GPT', oss: 'OSS', allam: 'ALLaM', deepseek: 'DeepSeek' };
+    return id.split('/').pop().split(/[-_]+/)
+      .filter(function (w) { return w && !/^(versatile|instruct|it|\d{4})$/i.test(w); })
+      .map(function (w) {
+        if (words[w.toLowerCase()]) return words[w.toLowerCase()];
+        if (/^\d+(\.\d+)?[bkm]$/i.test(w) || /^\d+x\d+b$/i.test(w)) return w.slice(0, -1) + w.slice(-1).toUpperCase();
+        return w.charAt(0).toUpperCase() + w.slice(1);
+      })
+      .join(' ') || id;
+  };
+
+  // Greeting shown in an empty chat
+  var updateHello = function () {
+    var hello = aiChatArea.querySelector('.ai-hello');
+    if (!hello) return;
+    var opt = aiModelSelect.options[aiModelSelect.selectedIndex];
+    var name = opt && opt.value !== 'loading' ? opt.textContent : 'Chatbot';
+    hello.replaceChildren(
+      el('div', { t: name, style: 'font-size:16px;font-weight:800;color:var(--ac);margin-bottom:3px' }),
+      el('div', { t: 'New chat with ' + name })
+    );
+  };
+  aiModelSelect.onchange = updateHello;
+
   var renderChat = function () {
     aiChatArea.replaceChildren();
     curChat().msgs.forEach(function (m) {
       appendAiMsg(m.t, m.r);
       if (m.r === 'bot') addCopyBtn(aiChatArea.lastChild, m.t);
     });
+    if (!curChat().msgs.length) {
+      aiChatArea.appendChild(el('div', { c: 'ai-msg system ai-hello', style: 'margin:auto 0;flex-shrink:0' }));
+      updateHello();
+    }
     aiChatArea.scrollTop = aiChatArea.scrollHeight;
   };
 
@@ -1399,9 +1429,14 @@
       textModels.push('llama-3.3-70b-versatile');
     }
 
+    var used = {};
     textModels.forEach(function (modelId) {
-      aiModelSelect.appendChild(el('option', { value: modelId, t: modelId }));
+      var name = prettyName(modelId);
+      if (used[name]) name += ' (' + modelId + ')'; // keep two similar models apart
+      used[name] = 1;
+      aiModelSelect.appendChild(el('option', { value: modelId, t: name }));
     });
+    updateHello();
   };
 
   var fetchGroqModelsList = function () {
@@ -1499,6 +1534,8 @@
     aiInput.value = '';
 
     showHist(false);
+    var hello = aiChatArea.querySelector('.ai-hello');
+    if (hello) hello.remove();
     appendAiMsg(query, 'user');
 
     if (!st.groqKey) {
