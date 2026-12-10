@@ -85,11 +85,19 @@
   css.textContent +=
     '.nova-box *:not(input):not(textarea){-webkit-user-select:none !important;user-select:none !important;-webkit-touch-callout:none}' +
     '.nova-box input,.nova-box textarea,.nova-box select{-webkit-user-select:text !important;user-select:text !important;-webkit-touch-callout:default}';
+  // AI chat messages: selectable, native context menu, copy button
+  css.textContent +=
+    '.nova-box .ai-msg{-webkit-user-select:text !important;user-select:text !important;-webkit-touch-callout:default;cursor:text}' +
+    '.ai-msg.user,.ai-msg.bot{white-space:pre-wrap;flex-shrink:0}' +
+    '.ai-msg.user::selection{background:var(--bg);color:var(--ac)}.ai-msg.bot::selection{background:var(--ac);color:var(--bg)}' +
+    '.nova-box button.ai-copy{display:block;margin:6px 0 0 auto;padding:3px 10px;border:none;border-radius:8px;background:var(--bg);color:var(--ac);font-size:11px;font-weight:700;cursor:pointer;-webkit-user-select:none !important;user-select:none !important}';
   shadow.appendChild(css);
 
   // Block right-click menu, text selection and dragging on all Nova UI
   ['contextmenu', 'selectstart', 'dragstart'].forEach(function (t) {
     shadow.addEventListener(t, function (e) {
+      var node = e.target && e.target.nodeType === 3 ? e.target.parentNode : e.target;
+      if (t !== 'dragstart' && node && node.closest && node.closest('.ai-msg')) return; // chat text: allow select + context menu
       var tag = e.target && e.target.tagName;
       if (t === 'selectstart' && (tag === 'INPUT' || tag === 'TEXTAREA')) return; // keep typing/selecting inside fields working
       e.preventDefault();
@@ -724,6 +732,59 @@
     aiChatArea.scrollTop = aiChatArea.scrollHeight;
   };
 
+  // Copy: Clipboard API -> execCommand -> select the text so it can be copied by hand
+  var legacyCopy = function (text) {
+    var ta = el('textarea', { value: text, readOnly: true, style: 'position:fixed;left:0;top:0;width:1px;height:1px;opacity:0' });
+    var ok = false;
+    shadow.appendChild(ta);
+    try {
+      ta.focus({ preventScroll: true });
+      ta.select();
+      ta.setSelectionRange(0, text.length);
+      ok = document.execCommand('copy');
+    } catch (e) {}
+    ta.remove();
+    return ok;
+  };
+
+  var selectMsg = function (node) {
+    try {
+      var range = document.createRange();
+      range.selectNodeContents(node);
+      var sel = shadow.getSelection ? shadow.getSelection() : window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+    } catch (e) {}
+  };
+
+  var addCopyBtn = function (msg, text) {
+    var body = el('span', { t: text });
+    var btn = el('button', { c: 'ai-copy', t: 'Copy' });
+    var timer = 0;
+    var done = function (ok) {
+      btn.textContent = ok ? 'Copied' : 'Select & copy';
+      if (!ok) {
+        selectMsg(body);
+        showToast(isTouch ? 'Copy blocked. Long-press the selected text to copy.' : 'Copy blocked. Press Ctrl+C or right-click the selected text.');
+      }
+      clearTimeout(timer);
+      timer = setTimeout(function () { btn.textContent = 'Copy'; }, 1500);
+    };
+    btn.onclick = function () {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(
+          function () { done(true); },
+          function () { done(legacyCopy(text)); }
+        );
+      } else {
+        done(legacyCopy(text));
+      }
+    };
+    msg.textContent = '';
+    msg.appendChild(body);
+    msg.appendChild(btn);
+  };
+
   var populateModelsDropdown = function (modelsList) {
     aiModelSelect.innerHTML = '';
     var textModels = [];
@@ -854,7 +915,7 @@
     .then(function (res) { return res.json(); })
     .then(function (data) {
       if (data.choices && data.choices[0] && data.choices[0].message) {
-        trackingBotMsg.textContent = data.choices[0].message.content;
+        addCopyBtn(trackingBotMsg, data.choices[0].message.content || '');
       } else if (data.error && data.error.message) {
         trackingBotMsg.textContent = 'Groq Error: ' + data.error.message;
       } else {
