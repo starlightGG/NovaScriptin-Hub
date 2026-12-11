@@ -2674,12 +2674,37 @@ $('tg-fdark').onchange = function (e) {
   var ty = { run: 0, t: 0 };
   var lastEdit = null;
 
-  var isEdit = function (n) {
-    if (!n || n === host || n.nodeType !== 1) return false;
-    if (n.tagName === 'TEXTAREA') return !n.disabled && !n.readOnly;
-    if (n.tagName === 'INPUT') return /^(text|search|email|url|tel|password|number)?$/i.test(n.type) && !n.disabled && !n.readOnly;
-    return !!n.isContentEditable;
+  var resolveEditTarget = function (n) {
+    if (!n || n === host || n.nodeType !== 1) return null;
+
+    // Check if the active/clicked element is Google Docs/Slides' hidden input iframe (or near it)
+    var docsFrame = n.classList && n.classList.contains('docs-texteventtarget-iframe')
+      ? n
+      : document.querySelector('iframe.docs-texteventtarget-iframe');
+
+    if (docsFrame && (n === docsFrame || n.closest('.kix-appview-editor, .punch-viewer-container, #docs-editor'))) {
+      try {
+        var fDoc = docsFrame.contentDocument || docsFrame.contentWindow.document;
+        var fBody = fDoc && (fDoc.querySelector('[contenteditable="true"]') || fDoc.body);
+        if (fBody) {
+          fBody._ownerWin = docsFrame.contentWindow;
+          fBody._ownerDoc = fDoc;
+          return fBody;
+        }
+      } catch (e) {}
+    }
+
+    if (n.tagName === 'TEXTAREA') return (!n.disabled && !n.readOnly) ? n : null;
+    if (n.tagName === 'INPUT') return (/^(text|search|email|url|tel|password|number)?$/i.test(n.type) && !n.disabled && !n.readOnly) ? n : null;
+    if (n.isContentEditable) return n;
+    return null;
   };
+
+  var isEdit = function (n) {
+    return !!resolveEditTarget(n);
+  };
+
+
   var onFocusIn = function (e) { if (isEdit(e.target)) lastEdit = e.target; };
   document.addEventListener('focusin', onFocusIn, true);
   if (isEdit(document.activeElement)) lastEdit = document.activeElement;
@@ -2701,8 +2726,12 @@ $('tg-fdark').onchange = function (e) {
     return ch === lo ? n : n.toUpperCase();
   };
 
-  ty.fire = function (t, type, key) {
-    try { t.dispatchEvent(new KeyboardEvent(type, { key: key, bubbles: true, cancelable: true })); } catch (e) {}
+  ty.fire = function (t, type, key, extra) {
+    var win = t._ownerWin || window;
+    try {
+      var opts = Object.assign({ key: key, bubbles: true, cancelable: true, view: win }, extra || {});
+      t.dispatchEvent(new win.KeyboardEvent(type, opts));
+    } catch (e) {}
   };
   ty.setVal = function (t, v) {
     var proto = t.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
@@ -2711,47 +2740,142 @@ $('tg-fdark').onchange = function (e) {
     t.dispatchEvent(new Event('input', { bubbles: true }));
   };
   ty.put = function (t, ch) {
-    if (document.activeElement !== t) t.focus();
-    ty.fire(t, 'keydown', ch);
+    var doc = t._ownerDoc || document;
+    var win = t._ownerWin || window;
+    if (doc.activeElement !== t) t.focus();
+
+    var code = ch === '\n' ? 'Enter' : (ch === ' ' ? 'Space' : 'Key' + ch.toUpperCase());
+    var keyCode = ch === '\n' ? 13 : ch.charCodeAt(0);
+
+    ty.fire(t, 'keydown', ch === '\n' ? 'Enter' : ch, { code: code, keyCode: keyCode, which: keyCode });
+    ty.fire(t, 'keypress', ch === '\n' ? 'Enter' : ch, { code: code, keyCode: keyCode, which: keyCode, charCode: keyCode });
+
     var ok = false;
-    try { ok = document.execCommand('insertText', false, ch); } catch (e) {}
-    if (!ok && 'value' in t) ty.setVal(t, t.value + ch);
-    ty.fire(t, 'keyup', ch);
+    try {
+      if (ch === '\n') {
+        ok = doc.execCommand('insertParagraph', false, null) || doc.execCommand('insertLineBreak', false, null);
+      } else {
+        ok = doc.execCommand('insertText', false, ch);
+      }
+    } catch (e) {}
+
+    // Fallback for modern canvas editors if execCommand returns false
+    if (!ok) {
+      try {
+        t.dispatchEvent(new win.InputEvent('beforeinput', {
+          data: ch === '\n' ? null : ch,
+          inputType: ch === '\n' ? 'insertParagraph' : 'insertText',
+          bubbles: true,
+          cancelable: true
+        }));
+      } catch (e) {}
+      if ('value' in t) ty.setVal(t, t.value + ch);
+    }
+
+    ty.fire(t, 'keyup', ch === '\n' ? 'Enter' : ch, { code: code, keyCode: keyCode, which: keyCode });
   };
   ty.back = function (t) {
-    if (document.activeElement !== t) t.focus();
-    ty.fire(t, 'keydown', 'Backspace');
+    var doc = t._ownerDoc || document;
+    if (doc.activeElement !== t) t.focus();
+    ty.fire(t, 'keydown', 'Backspace', { code: 'Backspace', keyCode: 8, which: 8 });
     var ok = false;
-    try { ok = document.execCommand('delete'); } catch (e) {}
+    try { ok = doc.execCommand('delete', false, null); } catch (e) {}
     if (!ok && 'value' in t) ty.setVal(t, t.value.slice(0, -1));
-    ty.fire(t, 'keyup', 'Backspace');
+    ty.fire(t, 'keyup', 'Backspace', { code: 'Backspace', keyCode: 8, which: 8 });
   };
+
   ty.enter = function (t) {
-    if (t.tagName === 'TEXTAREA' || t.isContentEditable) { ty.put(t, '\n'); return; }
+    if (t._ownerDoc || t.tagName === 'TEXTAREA' || t.isContentEditable) {
+      ty.put(t, '\n');
+      return;
+    }
     ['keydown', 'keypress', 'keyup'].forEach(function (type) {
-      try { t.dispatchEvent(new KeyboardEvent(type, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true })); } catch (e) {}
+      ty.fire(t, type, 'Enter', { code: 'Enter', keyCode: 13, which: 13 });
     });
   };
   ty.stop = function () {
     clearTimeout(ty.t);
+    if (ty._cancelPick) {
+      ty._cancelPick();
+      ty._cancelPick = null;
+    }
     ty.run = 0;
+    if (tsRunBtn) {
+      tsRunBtn.textContent = 'Run';
+      tsRunBtn.style.color = '';
+    }
   };
+
   ty.finish = function (msg) {
     ty.stop();
-    $('tg-ty').checked = false;
+    if (tsRunBtn) {
+      tsRunBtn.textContent = 'Run';
+      tsRunBtn.style.color = '';
+    }
     if (msg) showToast(msg);
   };
 
-  ty.start = function () {
+  ty.arm = function () {
+    if (ty.run === 1) {
+      ty.finish('Fake Typer stopped.');
+      return;
+    }
+    if (ty.run === 2) {
+      ty.finish('Fake Typer cancelled.');
+      return;
+    }
+    if (!ts.text) {
+      showToast('Set some text first.');
+      return;
+    }
+
+    ty.run = 2; // 2 = Armed and waiting for you to click a text field
+    if (tsRunBtn) {
+      tsRunBtn.textContent = 'Stop';
+      tsRunBtn.style.color = '#e53e3e';
+    }
+    showToast('Click any typing space on the page to start...');
+
+    var onPick = function (e) {
+      if (ty.run !== 2) return;
+      // Ignore clicks inside NovaScriptin's own UI
+      if (e.target === host || host.contains(e.target)) return;
+
+      // Let the browser focus the clicked element first, then check if it's editable
+      setTimeout(function () {
+        if (ty.run !== 2) return;
+        var t = isEdit(document.activeElement) ? document.activeElement : (isEdit(e.target) ? e.target : null);
+        if (t && t.isConnected) {
+          document.removeEventListener('pointerdown', onPick, true);
+          ty.start(t);
+        }
+      }, 10);
+    };
+
+    document.addEventListener('pointerdown', onPick, true);
+    ty._cancelPick = function () {
+      document.removeEventListener('pointerdown', onPick, true);
+    };
+  };
+
+
+  ty.start = function (targetEl) {
     ty.stop();
-    var t = isEdit(document.activeElement) ? document.activeElement : lastEdit;
+    var t = targetEl || (isEdit(document.activeElement) ? document.activeElement : lastEdit);
     if (!t || !t.isConnected) {
-      $('tg-ty').checked = false;
-      showToast('Click a text field on the page first, then turn Fake Typer on.');
+      showToast('Click a text field on the page first.');
       return;
     }
     var text = ts.text;
-    if (!text) { $('tg-ty').checked = false; showToast('Set some text first (right-click the switch).'); return; }
+    if (!text) {
+      showToast('Set some text first.');
+      return;
+    }
+
+    if (tsRunBtn) {
+      tsRunBtn.textContent = 'Stop';
+      tsRunBtn.style.color = '#e53e3e';
+    }
 
     t.focus();
     try {
@@ -2919,11 +3043,63 @@ $('tg-fdark').onchange = function (e) {
 
   // Fake typer settings
   var tsPop = mkPop('Fake Typer Settings');
+  var tsRunBtn = el('button', { c: 'nova-kbtn', style: 'width:auto;padding:4px 10px;font-size:11.5px', t: 'Run' });
+  tsRunBtn.onclick = function (e) {
+    e.stopPropagation();
+    if (ty.run) {
+      ty.finish('Fake Typer stopped.');
+      return;
+    }
+    if (!ts.text) {
+      showToast('Set some text first.');
+      return;
+    }
+
+    ty.run = 2;
+    tsRunBtn.textContent = 'Stop';
+    tsRunBtn.style.color = '#e53e3e';
+    showToast('Click any typing space, Doc, or Slide text box to start...');
+
+    var onPick = function (ev) {
+      if (ty.run !== 2) return;
+      if (ev.target === host || host.contains(ev.target)) return;
+
+      setTimeout(function () {
+        if (ty.run !== 2) return;
+        var t = resolveEditTarget(document.activeElement) || resolveEditTarget(ev.target);
+        if (t && t.isConnected) {
+          document.removeEventListener('pointerdown', onPick, true);
+          ty._cancelPick = null;
+          ty.start(t);
+        }
+      }, 30);
+    };
+
+    document.addEventListener('pointerdown', onPick, true);
+    ty._cancelPick = function () {
+      document.removeEventListener('pointerdown', onPick, true);
+    };
+  };
+
+
+  // Place "Run" in the top-right header right before the "X" button
+  var tsHdr = tsPop.p.querySelector('.nova-hdr');
+  var tsClose = tsHdr.querySelector('.nova-cls');
+  var tsBtnWrap = el('div', { c: 'nova-hbtns' }, [tsRunBtn, tsClose]);
+  tsHdr.appendChild(tsBtnWrap);
+
+  // Sync the card toggle if the user clicks the X button on the popup
+  tsClose.onclick = function () {
+    tsPop.p.style.display = 'none';
+    $('tg-ty').checked = false;
+    ty.stop();
+  };
+
   var tsText = el('textarea', { c: 'nova-ta', rows: 4, value: ts.text, placeholder: 'Text to type...' });
   tsText.oninput = function () { ts.text = tsText.value; saveSettings(); };
   stopKeys(tsText);
   [
-    el('p', { c: 'nova-hint', t: 'Click a text field on the page, then switch Fake Typer on.' }),
+    el('p', { c: 'nova-hint', t: 'Click "Run" at the top right, then click any typing space on the page.' }),
     el('div', { c: 'nova-col', style: 'margin-bottom:10px' }, [el('label', { t: 'Text to type' }), tsText]),
     pSlider('Speed', 20, 400, ts.speed, ' ms/char', function (v) { ts.speed = v; }),
     pSlider('Mistakes', 0, 30, ts.rate, '%', function (v) { ts.rate = v; }),
@@ -2931,6 +3107,21 @@ $('tg-fdark').onchange = function (e) {
     pCheck('Fix mistakes (backspace)', ts.fix, function (v) { ts.fix = v; }),
     pCheck('Press Enter when done', ts.enter, function (v) { ts.enter = v; }),
   ].forEach(function (n) { tsPop.body.appendChild(n); });
+
+  // Open/close the Fake Typer overlay when the main switch is toggled
+  feat.ty = function (on) {
+    if (on) {
+      tsPop.p.style.display = 'block';
+      tsPop.p.style.right = '20px';
+      tsPop.p.style.top = '90px';
+      tsPop.p.style.left = 'auto';
+      tsPop.p.style.bottom = 'auto';
+    } else {
+      tsPop.p.style.display = 'none';
+      ty.stop();
+    }
+  };
+
 
   // ───────────────────────── Custom Cursor (computer only) ─────────────────────────
   var cc = { style: 'ringdot', color: '#ffffff', size: 26, op: 100, smooth: 25, press: true, hide: true, emoji: '🎯', x: 0, y: 0, down: 0, raf: 0, on: 0 };
@@ -3716,3 +3907,4 @@ $('tg-fdark').onchange = function (e) {
     );
   };
 })();
+
