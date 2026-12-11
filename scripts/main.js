@@ -2744,45 +2744,65 @@ $('tg-fdark').onchange = function (e) {
     var win = t._ownerWin || window;
     if (doc.activeElement !== t) t.focus();
 
-    var code = ch === '\n' ? 'Enter' : (ch === ' ' ? 'Space' : 'Key' + ch.toUpperCase());
-    var keyCode = ch === '\n' ? 13 : ch.charCodeAt(0);
+    var isEnter = ch === '\n';
+    var code = isEnter ? 'Enter' : (ch === ' ' ? 'Space' : 'Key' + ch.toUpperCase());
+    var keyCode = isEnter ? 13 : ch.charCodeAt(0);
+    var keyVal = isEnter ? 'Enter' : ch;
 
-    ty.fire(t, 'keydown', ch === '\n' ? 'Enter' : ch, { code: code, keyCode: keyCode, which: keyCode });
-    ty.fire(t, 'keypress', ch === '\n' ? 'Enter' : ch, { code: code, keyCode: keyCode, which: keyCode, charCode: keyCode });
+    ty.fire(t, 'keydown', keyVal, { code: code, keyCode: keyCode, which: keyCode });
 
-    var ok = false;
-    try {
-      if (ch === '\n') {
-        ok = doc.execCommand('insertParagraph', false, null) || doc.execCommand('insertLineBreak', false, null);
+    // Google Docs/Slides hidden iframe handles text via keypress or insertText alone.
+    // Sending both causes double characters.
+    if (t._ownerDoc) {
+      if (isEnter) {
+        ty.fire(t, 'keypress', 'Enter', { code: 'Enter', keyCode: 13, which: 13, charCode: 13 });
       } else {
-        ok = doc.execCommand('insertText', false, ch);
+        try {
+          doc.execCommand('insertText', false, ch);
+        } catch (e) {
+          ty.fire(t, 'keypress', ch, { code: code, keyCode: keyCode, which: keyCode, charCode: keyCode });
+        }
       }
-    } catch (e) {}
+    } else {
+      ty.fire(t, 'keypress', keyVal, { code: code, keyCode: keyCode, which: keyCode, charCode: keyCode });
 
-    // Fallback for modern canvas editors if execCommand returns false
-    if (!ok) {
+      var ok = false;
       try {
-        t.dispatchEvent(new win.InputEvent('beforeinput', {
-          data: ch === '\n' ? null : ch,
-          inputType: ch === '\n' ? 'insertParagraph' : 'insertText',
-          bubbles: true,
-          cancelable: true
-        }));
+        if (isEnter) {
+          ok = doc.execCommand('insertParagraph', false, null) || doc.execCommand('insertLineBreak', false, null);
+        } else {
+          ok = doc.execCommand('insertText', false, ch);
+        }
       } catch (e) {}
-      if ('value' in t) ty.setVal(t, t.value + ch);
+
+      if (!ok) {
+        try {
+          t.dispatchEvent(new win.InputEvent('beforeinput', {
+            data: isEnter ? null : ch,
+            inputType: isEnter ? 'insertParagraph' : 'insertText',
+            bubbles: true,
+            cancelable: true
+          }));
+        } catch (e) {}
+        if ('value' in t) ty.setVal(t, t.value + ch);
+      }
     }
 
-    ty.fire(t, 'keyup', ch === '\n' ? 'Enter' : ch, { code: code, keyCode: keyCode, which: keyCode });
+    ty.fire(t, 'keyup', keyVal, { code: code, keyCode: keyCode, which: keyCode });
   };
+
   ty.back = function (t) {
     var doc = t._ownerDoc || document;
     if (doc.activeElement !== t) t.focus();
     ty.fire(t, 'keydown', 'Backspace', { code: 'Backspace', keyCode: 8, which: 8 });
-    var ok = false;
-    try { ok = doc.execCommand('delete', false, null); } catch (e) {}
-    if (!ok && 'value' in t) ty.setVal(t, t.value.slice(0, -1));
+    if (!t._ownerDoc) {
+      var ok = false;
+      try { ok = doc.execCommand('delete', false, null); } catch (e) {}
+      if (!ok && 'value' in t) ty.setVal(t, t.value.slice(0, -1));
+    }
     ty.fire(t, 'keyup', 'Backspace', { code: 'Backspace', keyCode: 8, which: 8 });
   };
+
 
   ty.enter = function (t) {
     if (t._ownerDoc || t.tagName === 'TEXTAREA' || t.isContentEditable) {
@@ -2892,7 +2912,8 @@ $('tg-fdark').onchange = function (e) {
 
     ty.run = 1;
     var i = 0, back = 0, rewind = 0, notice = 0, erasing = false, skip = false;
-    var jitter = function (ms) { return Math.max(10, ms * (0.6 + Math.random() * 0.8)); };
+    var minDelay = t._ownerDoc ? 45 : 10;
+    var jitter = function (ms) { return Math.max(minDelay, ms * (0.6 + Math.random() * 0.8)); };
     var next = function (ms) { ty.t = setTimeout(step, ms); };
 
     var step = function () {
@@ -3907,4 +3928,3 @@ $('tg-fdark').onchange = function (e) {
     );
   };
 })();
-
