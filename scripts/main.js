@@ -2674,28 +2674,26 @@ $('tg-fdark').onchange = function (e) {
   var ty = { run: 0, t: 0 };
   var lastEdit = null;
 
+  // Google Docs / Slides take typing through a hidden iframe (docs-texteventtarget-iframe)
+  var isGDoc = /(^|\.)docs\.google\.com$/.test(location.hostname);
+  var docsTarget = function () {
+    var fr = document.querySelector('iframe.docs-texteventtarget-iframe');
+    if (!fr) return null;
+    try {
+      var fDoc = fr.contentDocument || fr.contentWindow.document;
+      var b = fDoc && (fDoc.querySelector('[contenteditable]') || fDoc.body);
+      if (!b) return null;
+      b._ownerWin = fr.contentWindow;
+      b._ownerDoc = fDoc;
+      b._frame = fr;
+      return b;
+    } catch (e) { return null; }
+  };
   var resolveEditTarget = function (n) {
     if (!n || n === host || n.nodeType !== 1) return null;
-
-    // Check if the active/clicked element is Google Docs/Slides' hidden input iframe (or near it)
-    var docsFrame = n.classList && n.classList.contains('docs-texteventtarget-iframe')
-      ? n
-      : document.querySelector('iframe.docs-texteventtarget-iframe');
-
-    if (docsFrame && (n === docsFrame || n.closest('.kix-appview-editor, .punch-viewer-container, #docs-editor'))) {
-      try {
-        var fDoc = docsFrame.contentDocument || docsFrame.contentWindow.document;
-        var fBody = fDoc && (fDoc.querySelector('[contenteditable="true"]') || fDoc.body);
-        if (fBody) {
-          fBody._ownerWin = docsFrame.contentWindow;
-          fBody._ownerDoc = fDoc;
-          return fBody;
-        }
-      } catch (e) {}
-    }
-
     if (n.tagName === 'TEXTAREA') return (!n.disabled && !n.readOnly) ? n : null;
     if (n.tagName === 'INPUT') return (/^(text|search|email|url|tel|password|number)?$/i.test(n.type) && !n.disabled && !n.readOnly) ? n : null;
+    if (isGDoc) return docsTarget();
     if (n.isContentEditable) return n;
     return null;
   };
@@ -2705,9 +2703,10 @@ $('tg-fdark').onchange = function (e) {
   };
 
 
-  var onFocusIn = function (e) { if (isEdit(e.target)) lastEdit = e.target; };
+  var onFocusIn = function (e) { var r = resolveEditTarget(e.target); if (r) lastEdit = r; };
   document.addEventListener('focusin', onFocusIn, true);
-  if (isEdit(document.activeElement)) lastEdit = document.activeElement;
+  var initEdit = resolveEditTarget(document.activeElement);
+  if (initEdit) lastEdit = initEdit;
   feat._focus = function () { document.removeEventListener('focusin', onFocusIn, true); };
 
   var KB = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
@@ -2733,6 +2732,13 @@ $('tg-fdark').onchange = function (e) {
       t.dispatchEvent(new win.KeyboardEvent(type, opts));
     } catch (e) {}
   };
+  // Focus the Docs/Slides hidden iframe properly, then the editable inside it
+  ty.focusT = function (t) {
+    if (t._frame) {
+      try { t._frame.focus(); t._ownerWin.focus(); } catch (e) {}
+    }
+    if ((t._ownerDoc || document).activeElement !== t) t.focus();
+  };
   ty.setVal = function (t, v) {
     var proto = t.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
     var d = Object.getOwnPropertyDescriptor(proto, 'value');
@@ -2742,7 +2748,7 @@ $('tg-fdark').onchange = function (e) {
   ty.put = function (t, ch) {
     var doc = t._ownerDoc || document;
     var win = t._ownerWin || window;
-    if (doc.activeElement !== t) t.focus();
+    ty.focusT(t);
 
     var isEnter = ch === '\n';
     var code = isEnter ? 'Enter' : (ch === ' ' ? 'Space' : 'Key' + ch.toUpperCase());
@@ -2793,7 +2799,7 @@ $('tg-fdark').onchange = function (e) {
 
   ty.back = function (t) {
     var doc = t._ownerDoc || document;
-    if (doc.activeElement !== t) t.focus();
+    ty.focusT(t);
     ty.fire(t, 'keydown', 'Backspace', { code: 'Backspace', keyCode: 8, which: 8 });
     if (!t._ownerDoc) {
       var ok = false;
@@ -2864,12 +2870,13 @@ $('tg-fdark').onchange = function (e) {
       // Let the browser focus the clicked element first, then check if it's editable
       setTimeout(function () {
         if (ty.run !== 2) return;
-        var t = isEdit(document.activeElement) ? document.activeElement : (isEdit(e.target) ? e.target : null);
+        var t = resolveEditTarget(document.activeElement) || resolveEditTarget(e.target);
         if (t && t.isConnected) {
           document.removeEventListener('pointerdown', onPick, true);
+          ty._cancelPick = null;
           ty.start(t);
         }
-      }, 10);
+      }, isGDoc ? 450 : 30);
     };
 
     document.addEventListener('pointerdown', onPick, true);
@@ -2881,7 +2888,7 @@ $('tg-fdark').onchange = function (e) {
 
   ty.start = function (targetEl) {
     ty.stop();
-    var t = targetEl || (isEdit(document.activeElement) ? document.activeElement : lastEdit);
+    var t = targetEl || resolveEditTarget(document.activeElement) || lastEdit;
     if (!t || !t.isConnected) {
       showToast('Click a text field on the page first.');
       return;
@@ -2897,18 +2904,20 @@ $('tg-fdark').onchange = function (e) {
       tsRunBtn.style.color = '#e53e3e';
     }
 
-    t.focus();
-    try {
-      if (t.isContentEditable && !('value' in t)) {
-        var sel = window.getSelection(), rg = document.createRange();
-        rg.selectNodeContents(t);
-        rg.collapse(false);
-        sel.removeAllRanges();
-        sel.addRange(rg);
-      } else if ('value' in t) {
-        t.setSelectionRange(t.value.length, t.value.length);
-      }
-    } catch (e) {}
+    ty.focusT(t);
+    if (!t._ownerDoc) {
+      try {
+        if (t.isContentEditable && !('value' in t)) {
+          var sel = window.getSelection(), rg = document.createRange();
+          rg.selectNodeContents(t);
+          rg.collapse(false);
+          sel.removeAllRanges();
+          sel.addRange(rg);
+        } else if ('value' in t) {
+          t.setSelectionRange(t.value.length, t.value.length);
+        }
+      } catch (e) {}
+    }
 
     ty.run = 1;
     var i = 0, back = 0, rewind = 0, notice = 0, erasing = false, skip = false;
@@ -3079,7 +3088,7 @@ $('tg-fdark').onchange = function (e) {
     ty.run = 2;
     tsRunBtn.textContent = 'Stop';
     tsRunBtn.style.color = '#e53e3e';
-    showToast('Click any typing space, Doc, or Slide text box to start...');
+    showToast(isGDoc ? 'Docs: click in the document. Slides: double-click inside the text box.' : 'Click any typing space, Doc, or Slide text box to start...');
 
     var onPick = function (ev) {
       if (ty.run !== 2) return;
@@ -3093,7 +3102,7 @@ $('tg-fdark').onchange = function (e) {
           ty._cancelPick = null;
           ty.start(t);
         }
-      }, 30);
+      }, isGDoc ? 450 : 30);
     };
 
     document.addEventListener('pointerdown', onPick, true);
@@ -3120,7 +3129,7 @@ $('tg-fdark').onchange = function (e) {
   tsText.oninput = function () { ts.text = tsText.value; saveSettings(); };
   stopKeys(tsText);
   [
-    el('p', { c: 'nova-hint', t: 'Click "Run" at the top right, then click any typing space on the page.' }),
+    el('p', { c: 'nova-hint', t: 'Click "Run" at the top right, then click any typing space on the page. In Slides, double-click inside the text box.' }),
     el('div', { c: 'nova-col', style: 'margin-bottom:10px' }, [el('label', { t: 'Text to type' }), tsText]),
     pSlider('Speed', 20, 400, ts.speed, ' ms/char', function (v) { ts.speed = v; }),
     pSlider('Mistakes', 0, 30, ts.rate, '%', function (v) { ts.rate = v; }),
