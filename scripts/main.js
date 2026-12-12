@@ -2681,7 +2681,8 @@ $('tg-fdark').onchange = function (e) {
     if (!fr) return null;
     try {
       var fDoc = fr.contentDocument || fr.contentWindow.document;
-      var b = fDoc && (fDoc.querySelector('[contenteditable]') || fDoc.body);
+      var a = fDoc && fDoc.activeElement;
+      var b = a && a.isContentEditable ? a : fDoc && (fDoc.querySelector('[contenteditable="true"]') || fDoc.body);
       if (!b) return null;
       b._ownerWin = fr.contentWindow;
       b._ownerDoc = fDoc;
@@ -2751,47 +2752,47 @@ $('tg-fdark').onchange = function (e) {
     ty.focusT(t);
 
     var isEnter = ch === '\n';
+
+    // Google Docs / Slides draw on a canvas and only listen to key events in their hidden iframe.
+    // Letters go in as a single 'keypress' (a keydown with a letter's char code would act as
+    // Delete, arrow keys, etc). Enter is a single 'keydown'.
+    if (t._ownerDoc) {
+      if (isEnter) {
+        ty.fire(t, 'keydown', 'Enter', { code: 'Enter', keyCode: 13, which: 13 });
+        ty.fire(t, 'keyup', 'Enter', { code: 'Enter', keyCode: 13, which: 13 });
+      } else {
+        var cc_ = ch.charCodeAt(0);
+        ty.fire(t, 'keypress', ch, { keyCode: cc_, which: cc_, charCode: cc_ });
+      }
+      return;
+    }
     var code = isEnter ? 'Enter' : (ch === ' ' ? 'Space' : 'Key' + ch.toUpperCase());
     var keyCode = isEnter ? 13 : ch.charCodeAt(0);
     var keyVal = isEnter ? 'Enter' : ch;
 
     ty.fire(t, 'keydown', keyVal, { code: code, keyCode: keyCode, which: keyCode });
 
-    // Google Docs/Slides hidden iframe handles text via keypress or insertText alone.
-    // Sending both causes double characters.
-    if (t._ownerDoc) {
+    ty.fire(t, 'keypress', keyVal, { code: code, keyCode: keyCode, which: keyCode, charCode: keyCode });
+
+    var ok = false;
+    try {
       if (isEnter) {
-        ty.fire(t, 'keypress', 'Enter', { code: 'Enter', keyCode: 13, which: 13, charCode: 13 });
+        ok = doc.execCommand('insertParagraph', false, null) || doc.execCommand('insertLineBreak', false, null);
       } else {
-        try {
-          doc.execCommand('insertText', false, ch);
-        } catch (e) {
-          ty.fire(t, 'keypress', ch, { code: code, keyCode: keyCode, which: keyCode, charCode: keyCode });
-        }
+        ok = doc.execCommand('insertText', false, ch);
       }
-    } else {
-      ty.fire(t, 'keypress', keyVal, { code: code, keyCode: keyCode, which: keyCode, charCode: keyCode });
+    } catch (e) {}
 
-      var ok = false;
+    if (!ok) {
       try {
-        if (isEnter) {
-          ok = doc.execCommand('insertParagraph', false, null) || doc.execCommand('insertLineBreak', false, null);
-        } else {
-          ok = doc.execCommand('insertText', false, ch);
-        }
+        t.dispatchEvent(new win.InputEvent('beforeinput', {
+          data: isEnter ? null : ch,
+          inputType: isEnter ? 'insertParagraph' : 'insertText',
+          bubbles: true,
+          cancelable: true
+        }));
       } catch (e) {}
-
-      if (!ok) {
-        try {
-          t.dispatchEvent(new win.InputEvent('beforeinput', {
-            data: isEnter ? null : ch,
-            inputType: isEnter ? 'insertParagraph' : 'insertText',
-            bubbles: true,
-            cancelable: true
-          }));
-        } catch (e) {}
-        if ('value' in t) ty.setVal(t, t.value + ch);
-      }
+      if ('value' in t) ty.setVal(t, t.value + ch);
     }
 
     ty.fire(t, 'keyup', keyVal, { code: code, keyCode: keyCode, which: keyCode });
@@ -3094,7 +3095,8 @@ $('tg-fdark').onchange = function (e) {
       if (ty.run !== 2) return;
       if (ev.target === host || host.contains(ev.target)) return;
 
-      setTimeout(function () {
+      clearTimeout(ty.pickT);
+      ty.pickT = setTimeout(function () {
         if (ty.run !== 2) return;
         var t = resolveEditTarget(document.activeElement) || resolveEditTarget(ev.target);
         if (t && t.isConnected) {
@@ -3102,11 +3104,12 @@ $('tg-fdark').onchange = function (e) {
           ty._cancelPick = null;
           ty.start(t);
         }
-      }, isGDoc ? 450 : 30);
+      }, isGDoc ? 700 : 30);
     };
 
     document.addEventListener('pointerdown', onPick, true);
     ty._cancelPick = function () {
+      clearTimeout(ty.pickT);
       document.removeEventListener('pointerdown', onPick, true);
     };
   };
