@@ -289,7 +289,7 @@
     card('Clock', 'Draggable live clock overlay | Saved on this site', 'tg-clk'),
     card('Scratchpad', 'Draggable notepad overlay | Saved on this site', 'tg-note'),
     card('Crosshair', 'Screen-center crosshair | Right-click switch for settings', 'tg-xh'),
-    card('Fake Typer', 'Types text with human mistakes | Right-click switch for settings', 'tg-ty'),
+    card('Fake Typer', 'Types text with human mistakes', 'tg-ty'),
     card('Custom Cursor', 'Replace your mouse cursor (computer only) | Right-click switch for settings | Saved on this site', 'tg-cur'),
     card('Timer', 'Countdown that beeps when done | Saved on this site', 'tg-tmr', 'tmr-lbl'),
     card('Screen Time', 'Tracks time spent on this site | Saved on this site', 'tg-scr', 'scr-lbl', [
@@ -2386,155 +2386,297 @@ $('tg-fdark').onchange = function (e) {
     if (!on) { rm.isDown = 0; rm.show(null); }
   };
 
-  // ───────────────────────── Ad Blocker ─────────────────────────
-  var AD_DOM = ['doubleclick.net', 'googlesyndication.com', 'googleadservices.com', 'adservice.google.', 'amazon-adsystem.com', 'adnxs.com', 'taboola.com', 'outbrain.com', 'criteo.com', 'criteo.net', 'rubiconproject.com', 'pubmatic.com', 'openx.net', 'moatads.com', 'adsrvr.org', 'media.net', 'popads.net', 'popcash.net', 'propellerads.com', 'exoclick.com', 'juicyads.com', 'adsterra.com', 'revcontent.com', 'mgid.com', '2mdn.net', 'serving-sys.com', 'smartadserver.com', 'advertising.com', 'adform.net', 'casalemedia.com', 'bidswitch.net', 'yieldmo.com', 'adcolony.com', 'ads.pubmatic.com', 'zedo.com', 'adroll.com', 'quantserve.com', 'scorecardresearch.com', 'hotjar.com', 'trafficjunky.net', 'clickadu.com', 'hilltopads.net', 'onclickads.net', 'ad-maven.com', 'admaven.com', 'monetag.com', 'richpush.co', 'pushwoosh.com'];
+  // ───────────────────────── Ad Blocker (Aggressive + YouTube JSON Stripper) ─────────────────────────
+  var AD_DOM = [
+    'doubleclick.net', 'googlesyndication.com', 'googleadservices.com', 'adservice.google.',
+    'amazon-adsystem.com', 'adnxs.com', 'taboola.com', 'outbrain.com', 'criteo.com', 'criteo.net',
+    'rubiconproject.com', 'pubmatic.com', 'openx.net', 'moatads.com', 'adsrvr.org', 'media.net',
+    'popads.net', 'popcash.net', 'propellerads.com', 'exoclick.com', 'juicyads.com', 'adsterra.com',
+    'revcontent.com', 'mgid.com', '2mdn.net', 'serving-sys.com', 'smartadserver.com', 'advertising.com',
+    'adform.net', 'casalemedia.com', 'bidswitch.net', 'yieldmo.com', 'adcolony.com', 'zedo.com',
+    'adroll.com', 'quantserve.com', 'scorecardresearch.com', 'hotjar.com', 'trafficjunky.net',
+    'clickadu.com', 'hilltopads.net', 'onclickads.net', 'ad-maven.com', 'admaven.com', 'monetag.com',
+    'richpush.co', 'pushwoosh.com', 'sharethrough.com', 'triplelift.com', 'indexexchange.com',
+    'sovrn.com', 'spotxchange.com', 'teads.tv', 'unityads.unity3d.com', 'applovin.com', 'vungle.com',
+    'inmobi.com', 'smaato.net', 'chartboost.com', 'flurry.com', 'branch.io', 'appsflyer.com',
+    'mediavine.com', 'adthrive.com', 'cafemedia.com', 'ezoic.net', 'ezoic.com', 'freestar.com',
+    'snigelweb.com', 'nitropay.com', 'playwire.com', 'primis.tech', 'connatix.com', 'jwpltx.com'
+  ];
+
+  var AD_PATH_RE = /(\/ads\/|\/adserver|\/pagead\/|\/ptracking|\/api\/stats\/ads|\/get_midroll_|ad_break|doubleclick|googlesyndication|banner[_-]?ad|popunder|prebid|amazon-adsystem)/i;
+
   var AD_SEL = [
-    'ins.adsbygoogle', '.adsbygoogle', '[id^="google_ads_"]', '[id^="div-gpt-ad"]', '[id^="gpt-ad"]', 'iframe[id^="google_ads_iframe"]',
-    'iframe[src*="doubleclick.net"]', 'iframe[src*="googlesyndication.com"]', 'iframe[src*="adnxs.com"]', 'iframe[src*="amazon-adsystem.com"]',
-    'iframe[src*="taboola.com"]', 'iframe[src*="outbrain.com"]', 'iframe[src*="criteo."]', 'iframe[src*="adsterra"]', 'iframe[src*="exoclick"]',
-    'iframe[src*="popads"]', 'iframe[src*="mgid.com"]', 'iframe[src*="revcontent"]',
-    'a[href*="doubleclick.net/"]', 'a[href*="googleadservices.com"]', 'a[href*="adsterra"]',
-    '[data-ad-slot]', '[data-ad-client]', '[data-google-query-id]',
-    '.ad-container', '.ad-banner', '.ad-slot', '.ad-wrapper', '.ad-box', '.ad-unit', '.ad-placeholder', '.ad_wrapper', '.advert', '.advertisement', '.advertising',
-    '.banner-ad', '.top-ad', '.sidebar-ad', '.sticky-ad', '.adsbox', '[id*="advertisement"]', '[class*="advertisement"]', '[aria-label="Advertisement"]', '[aria-label="advertisement"]',
-    '.taboola', '[id^="taboola-"]', '.trc_rbox_container', '.OUTBRAIN', '[id^="outbrain"]', '.ob-widget', '.mgid', '[id^="mgid"]', 'amp-ad', 'amp-embed'
+    'ins.adsbygoogle', '.adsbygoogle', '[id^="google_ads_"]', '[id^="div-gpt-ad"]', '[id^="gpt-ad"]',
+    'iframe[id^="google_ads_iframe"]', 'iframe[src*="doubleclick"]', 'iframe[src*="googlesyndication"]',
+    'iframe[src*="adnxs"]', 'iframe[src*="amazon-adsystem"]', 'iframe[src*="taboola"]', 'iframe[src*="outbrain"]',
+    'iframe[src*="criteo"]', 'iframe[src*="adsterra"]', 'iframe[src*="exoclick"]', 'iframe[src*="popads"]',
+    'iframe[src*="mgid"]', 'iframe[src*="revcontent"]', 'iframe[src*="safeframe"]', 'iframe[name*="google_ads"]',
+    'a[href*="doubleclick.net"]', 'a[href*="googleadservices.com"]', 'a[href*="adsterra"]', 'a[href*="/aclk?"]',
+    '[data-ad-slot]', '[data-ad-client]', '[data-google-query-id]', '[data-ad-unit]', '[data-adunit]',
+    '[data-ad-region]', '[data-ez-name]', '[data-ad-placeholder]', '[data-testid*="ad-"]', '[data-testid="placementTracking"]',
+    '.ad-container', '.ad-banner', '.ad-slot', '.ad-wrapper', '.ad-box', '.ad-unit', '.ad-placeholder',
+    '.ad_wrapper', '.advert', '.advertisement', '.advertising', '.banner-ad', '.top-ad', '.sidebar-ad',
+    '.sticky-ad', '.adsbox', '.ad-leaderboard', '.ad-skyscraper', '.sponsored-content', '.sponsored-post',
+    '[id*="advertisement"]', '[class*="advertisement"]', '[aria-label="Advertisement"]', '[aria-label="advertisement"]',
+    '[aria-label="Sponsored"]', '.taboola', '[id^="taboola-"]', '.trc_rbox_container', '.OUTBRAIN',
+    '[id^="outbrain"]', '.ob-widget', '.mgid', '[id^="mgid"]', 'amp-ad', 'amp-embed', 'amp-sticky-ad',
+    '.ezoic-ad', '.mv-ad-box', '.adthrive-ad'
   ].join(',');
-  var ab = { blocked: 0, pops: 0, style: null, iv: 0, yiv: 0, undo: [] };
+
+  var ab = { blocked: 0, pops: 0, style: null, iv: 0, yiv: 0, obs: null, undo: [] };
   var abLbl = $('ab-lbl');
   var abDefault = abLbl.textContent;
-  var adHit = function (u) {
-    try { u = String(u && u.url ? u.url : u); } catch (e) { return false; }
-    for (var i = 0; i < AD_DOM.length; i++) if (u.indexOf(AD_DOM[i]) > -1) return true;
-    return false;
-  };
   var AD_LIST = AD_SEL.split(',');
   var isYT = /(^|\.)youtube\.com$/.test(location.hostname);
-  var YT_LIST = ['#masthead-ad', '#player-ads', '.video-ads', '.ytp-ad-overlay-container', '.ytp-ad-image-overlay', '.ytp-ad-text-overlay',
-    'ytd-ad-slot-renderer', 'ytd-in-feed-ad-layout-renderer', 'ytd-promoted-sparkles-web-renderer', 'ytd-promoted-video-renderer', 'ytd-display-ad-renderer',
-    'ytd-banner-promo-renderer', 'ytd-statement-banner-renderer', 'ytd-companion-slot-renderer', 'ytd-player-legacy-desktop-watch-ads-renderer',
-    'ytd-action-companion-ad-renderer', 'ytd-ads-engagement-panel-content-renderer', 'ytm-promoted-sparkles-web-renderer', 'ytm-promoted-video-renderer',
-    'ytm-companion-ad-renderer', 'ytm-companion-slot', 'ytm-ad-slot-renderer'];
-  var yt = { act: 0, muted: false, rate: 1, skipped: 0 };
+
+  var YT_LIST = [
+    '#masthead-ad', '#player-ads', '.video-ads', '.ytp-ad-module', '.ytp-ad-overlay-container',
+    '.ytp-ad-image-overlay', '.ytp-ad-text-overlay', '.ytp-ad-player-overlay', '.ytp-ad-progress-list',
+    'ytd-ad-slot-renderer', 'ytd-in-feed-ad-layout-renderer', 'ytd-promoted-sparkles-web-renderer',
+    'ytd-promoted-video-renderer', 'ytd-display-ad-renderer', 'ytd-banner-promo-renderer',
+    'ytd-statement-banner-renderer', 'ytd-companion-slot-renderer', 'ytd-player-legacy-desktop-watch-ads-renderer',
+    'ytd-action-companion-ad-renderer', 'ytd-ads-engagement-panel-content-renderer',
+    'ytd-merch-shelf-renderer', 'ytd-brand-video-shelf-renderer', 'ytd-brand-video-singleton-renderer',
+    'ytm-promoted-sparkles-web-renderer', 'ytm-promoted-video-renderer', 'ytm-companion-ad-renderer',
+    'ytm-companion-slot', 'ytm-ad-slot-renderer', 'ad-slot-renderer', 'ytd-engagement-panel-section-list-renderer[target-id="engagement-panel-ads"]'
+  ];
+
+  var adHit = function (u) {
+    try { u = String(u && u.url ? u.url : u); } catch (e) { return false; }
+    if (!u || u.indexOf('data:') === 0 || u.indexOf('blob:') === 0) return false;
+    if (isYT && (u.indexOf('/youtubei/v1/player') > -1 || u.indexOf('/youtubei/v1/next') > -1 || u.indexOf('/youtubei/v1/browse') > -1)) {
+      return false;
+    }
+    for (var i = 0; i < AD_DOM.length; i++) {
+      if (u.indexOf(AD_DOM[i]) > -1) return true;
+    }
+    if (AD_PATH_RE.test(u)) return true;
+    return false;
+  };
+
   var abList = function () { return AD_LIST.concat(isYT ? YT_LIST : []); };
 
-  var abStatus = function () {
-    var n = 0;
-    try { n = document.querySelectorAll(abList().join(',')).length; } catch (e) {}
-    abLbl.textContent = 'ON' + (isYT ? ' (YouTube mode) | Video ads skipped: ' + yt.skipped : '') + ' | Hidden: ' + n + ' | Blocked requests: ' + ab.blocked + ' | Popups: ' + ab.pops;
+  var stripYtJson = function (obj) {
+    if (!obj || typeof obj !== 'object') return obj;
+    var adKeys = [
+      'adPlacements', 'playerAds', 'adSlots', 'adBreakHeartbeatParams',
+      'instreamVideoAdRenderer', 'linearAdRenderer', 'actionCompanionAdRenderer',
+      'promotedSparklesWebRenderer', 'promotedVideoRenderer', 'displayAdRenderer',
+      'adPlacementRenderer', 'adSlotRenderer'
+    ];
+    for (var i = 0; i < adKeys.length; i++) {
+      if (adKeys[i] in obj) {
+        delete obj[adKeys[i]];
+        ab.blocked++;
+      }
+    }
+    if (Array.isArray(obj)) {
+      for (var j = obj.length - 1; j >= 0; j--) {
+        var item = obj[j];
+        if (item && typeof item === 'object') {
+          if (item.adSlotRenderer || item.promotedSparklesWebRenderer || item.displayAdRenderer || item.promotedVideoRenderer) {
+            obj.splice(j, 1);
+            ab.blocked++;
+          } else {
+            stripYtJson(item);
+          }
+        }
+      }
+    } else {
+      for (var k in obj) {
+        if (Object.prototype.hasOwnProperty.call(obj, k)) {
+          stripYtJson(obj[k]);
+        }
+      }
+    }
+    return obj;
   };
 
-  var ytReset = function () {
-    if (!yt.act) return;
-    yt.act = 0;
-    var v = document.querySelector('video');
-    if (v) { try { v.muted = yt.muted; v.playbackRate = yt.rate; } catch (e) {} }
-  };
-
-  // YouTube: skip/close ad UI, fast-forward video ads, dismiss the "ad blockers" popup
-  var ytTick = function () {
+  var purgeAdNodes = function (root) {
+    if (!root || !root.querySelectorAll) return;
+    var sel = abList().join(',');
     try {
-      var enf = document.querySelectorAll('ytd-enforcement-message-view-model');
+      var nodes = root.querySelectorAll(sel);
+      for (var i = 0; i < nodes.length; i++) {
+        var n = nodes[i];
+        if (n === host || host.contains(n)) continue;
+        if (isYT && n.tagName && n.tagName.indexOf('YTD-') === 0) {
+          var shelf = n.closest('ytd-rich-item-renderer');
+          if (shelf) { shelf.remove(); ab.blocked++; continue; }
+        }
+        n.remove();
+        ab.blocked++;
+      }
+    } catch (e) {}
+  };
+
+  var abStatus = function () {
+    abLbl.textContent = 'ON' + (isYT ? ' (YouTube Ad-Stripper)' : '') + ' | Ads Removed/Blocked: ' + ab.blocked + ' | Popups: ' + ab.pops;
+  };
+
+  var ytClean = function () {
+    try {
+      var enf = document.querySelectorAll('ytd-enforcement-message-view-model, tp-yt-paper-dialog:has(ytd-enforcement-message-view-model)');
       if (enf.length) {
-        enf.forEach(function (n) { (n.closest('tp-yt-paper-dialog') || n).remove(); });
+        enf.forEach(function (n) { (n.closest('tp-yt-paper-dialog') || n).remove(); ab.blocked++; });
         var bd = document.querySelector('tp-yt-iron-overlay-backdrop');
         if (bd) bd.remove();
         var pv = document.querySelector('video');
         if (pv && pv.paused) pv.play();
       }
-      var skip = document.querySelector('.ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-ad-skip-button-container button');
-      if (skip) skip.click();
-      var cl = document.querySelector('.ytp-ad-overlay-close-button');
-      if (cl) cl.click();
+
+      var vAds = document.querySelector('.video-ads');
+      if (vAds && vAds.children.length) {
+        vAds.innerHTML = '';
+        ab.blocked++;
+      }
 
       var pl = document.querySelector('.html5-video-player.ad-showing, #movie_player.ad-showing');
-      var v = document.querySelector('video.html5-main-video') || document.querySelector('video');
-      if (pl && v) {
-        if (!yt.act) { yt.act = 1; yt.muted = v.muted; yt.rate = v.playbackRate; yt.skipped++; }
-        v.muted = true;
-        v.playbackRate = 16;
-        if (isFinite(v.duration) && v.duration > 0 && v.currentTime < v.duration - 0.2) v.currentTime = v.duration - 0.1;
-      } else {
-        ytReset();
+      if (pl) {
+        pl.classList.remove('ad-showing', 'ad-interrupting');
+        var skip = document.querySelector('.ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-ad-skip-button-modern');
+        if (skip) skip.click();
+        ab.blocked++;
       }
     } catch (e) {}
   };
 
   feat.ab = function (on) {
-    // undo previous patches
     ab.undo.forEach(function (f) { try { f(); } catch (e) {} });
     ab.undo = [];
     clearInterval(ab.iv);
     clearInterval(ab.yiv);
+    if (ab.obs) { ab.obs.disconnect(); ab.obs = null; }
     ab.iv = 0;
     ab.yiv = 0;
     if (ab.style) { ab.style.remove(); ab.style = null; }
-    ytReset();
     abLbl.textContent = abDefault;
     if (!on) return;
 
-    // instant feedback so the card text always changes
-    abLbl.textContent = 'ON' + (isYT ? ' (YouTube mode)' : '') + ' | starting...';
+    abLbl.textContent = 'ON' + (isYT ? ' (YouTube Ad-Stripper)' : '') + ' | starting...';
 
-    // 1) hide ad elements (one rule per selector so one bad selector can't break the rest)
     try {
       ab.style = document.createElement('style');
       ab.style.id = 'nova-adblock';
-      ab.style.textContent = abList().map(function (s) { return s + '{display:none !important}'; }).join('');
+      ab.style.textContent = abList().map(function (s) { return s + '{display:none !important;visibility:hidden !important;height:0 !important;pointer-events:none !important}'; }).join('');
       document.head.appendChild(ab.style);
     } catch (e) {}
 
-    // 2) block requests to ad domains made after this point (skipped on YouTube: it detects this and its ads don't come from those domains anyway)
-    if (!isYT) {
+    if (isYT) {
       try {
-        var of = window.fetch;
-        window.fetch = function (u) {
-          if (adHit(u)) { ab.blocked++; return Promise.reject(new TypeError('Blocked by NovaScriptin')); }
-          return of.apply(this, arguments);
-        };
-        ab.undo.push(function () { window.fetch = of; });
-      } catch (e) {}
-
-      try {
-        var ox = XMLHttpRequest.prototype.open;
-        XMLHttpRequest.prototype.open = function (m, u) {
-          if (adHit(u)) { ab.blocked++; arguments[1] = 'data:,'; }
-          return ox.apply(this, arguments);
-        };
-        ab.undo.push(function () { XMLHttpRequest.prototype.open = ox; });
-      } catch (e) {}
-
-      [HTMLScriptElement.prototype, HTMLIFrameElement.prototype, HTMLImageElement.prototype].forEach(function (proto) {
-        try {
-          var d = Object.getOwnPropertyDescriptor(proto, 'src');
-          if (!d || !d.set) return;
-          Object.defineProperty(proto, 'src', {
-            configurable: true,
-            enumerable: d.enumerable,
-            get: d.get,
-            set: function (v) {
-              if (adHit(v)) { ab.blocked++; return; }
-              d.set.call(this, v);
-            }
-          });
-          ab.undo.push(function () { Object.defineProperty(proto, 'src', d); });
-        } catch (e) {}
-      });
-
-      try {
-        var osa = Element.prototype.setAttribute;
-        Element.prototype.setAttribute = function (n, v) {
-          if (n === 'src' && /^(SCRIPT|IFRAME|IMG)$/.test(this.tagName) && adHit(v)) { ab.blocked++; return; }
-          return osa.apply(this, arguments);
-        };
-        ab.undo.push(function () { Element.prototype.setAttribute = osa; });
+        if (window.ytInitialPlayerResponse) stripYtJson(window.ytInitialPlayerResponse);
+        if (window.ytInitialData) stripYtJson(window.ytInitialData);
       } catch (e) {}
     }
 
-    abStatus();
-    ab.iv = setInterval(abStatus, 1500);
+    try {
+      var of = window.fetch;
+      window.fetch = function (input, init) {
+        var url = typeof input === 'string' ? input : (input && input.url) || '';
+        if (adHit(url)) {
+          ab.blocked++;
+          return Promise.reject(new TypeError('Blocked by NovaScriptin'));
+        }
+        var p = of.apply(this, arguments);
+        if (isYT && (url.indexOf('/youtubei/v1/player') > -1 || url.indexOf('/youtubei/v1/next') > -1 || url.indexOf('/youtubei/v1/browse') > -1)) {
+          return p.then(function (res) {
+            var clone = res.clone();
+            return clone.json().then(function (data) {
+              stripYtJson(data);
+              return new Response(JSON.stringify(data), {
+                status: res.status,
+                statusText: res.statusText,
+                headers: res.headers
+              });
+            }).catch(function () { return res; });
+          });
+        }
+        return p;
+      };
+      ab.undo.push(function () { window.fetch = of; });
+    } catch (e) {}
+
+    try {
+      var ox = XMLHttpRequest.prototype.open;
+      XMLHttpRequest.prototype.open = function (m, u) {
+        this._novaUrl = String(u || '');
+        if (adHit(this._novaUrl)) {
+          ab.blocked++;
+          arguments[1] = 'data:application/json,{}';
+        }
+        return ox.apply(this, arguments);
+      };
+      ab.undo.push(function () { XMLHttpRequest.prototype.open = ox; });
+    } catch (e) {}
+
     if (isYT) {
-      ytTick();
-      ab.yiv = setInterval(ytTick, 250);
+      try {
+        var oParse = JSON.parse;
+        JSON.parse = function () {
+          var res = oParse.apply(this, arguments);
+          if (res && typeof res === 'object' && (res.adPlacements || res.playerAds || res.adSlots)) {
+            stripYtJson(res);
+          }
+          return res;
+        };
+        ab.undo.push(function () { JSON.parse = oParse; });
+      } catch (e) {}
+    }
+
+    [HTMLScriptElement.prototype, HTMLIFrameElement.prototype, HTMLImageElement.prototype].forEach(function (proto) {
+      try {
+        var d = Object.getOwnPropertyDescriptor(proto, 'src');
+        if (!d || !d.set) return;
+        Object.defineProperty(proto, 'src', {
+          configurable: true,
+          enumerable: d.enumerable,
+          get: d.get,
+          set: function (v) {
+            if (adHit(v)) { ab.blocked++; return; }
+            d.set.call(this, v);
+          }
+        });
+        ab.undo.push(function () { Object.defineProperty(proto, 'src', d); });
+      } catch (e) {}
+    });
+
+    try {
+      var osa = Element.prototype.setAttribute;
+      Element.prototype.setAttribute = function (n, v) {
+        if (n === 'src' && /^(SCRIPT|IFRAME|IMG)$/.test(this.tagName) && adHit(v)) { ab.blocked++; return; }
+        return osa.apply(this, arguments);
+      };
+      ab.undo.push(function () { Element.prototype.setAttribute = osa; });
+    } catch (e) {}
+
+    try {
+      window.canRunAds = true;
+      window.isAdBlockActive = false;
+    } catch (e) {}
+
+    purgeAdNodes(document);
+    ab.obs = new MutationObserver(function (muts) {
+      for (var i = 0; i < muts.length; i++) {
+        var added = muts[i].addedNodes;
+        for (var j = 0; j < added.length; j++) {
+          var node = added[j];
+          if (node.nodeType === 1 && node !== host) {
+            purgeAdNodes(node.parentNode || document);
+          }
+        }
+      }
+    });
+    if (document.body) ab.obs.observe(document.body, { childList: true, subtree: true });
+
+    abStatus();
+    ab.iv = setInterval(function () {
+      purgeAdNodes(document);
+      abStatus();
+    }, 1500);
+
+    if (isYT) {
+      ytClean();
+      ab.yiv = setInterval(ytClean, 300);
     }
   };
 
@@ -3297,7 +3439,6 @@ $('tg-fdark').onchange = function (e) {
 
   // Right-click the switches to open settings
   $('tg-xh').parentNode.oncontextmenu = function (e) { e.preventDefault(); openPop(xsPop, e); };
-  $('tg-ty').parentNode.oncontextmenu = function (e) { e.preventDefault(); openPop(tsPop, e); };
 
   // ───────────────────────── Destroy confirm, hub ghost button, Timer, Screen Time ─────────────────────────
   css.textContent +=
@@ -3737,7 +3878,6 @@ $('tg-fdark').onchange = function (e) {
     top.insertBefore(g, top.lastElementChild);
   };
   addGear('tg-xh', function (pt) { openPop(xsPop, pt); });
-  addGear('tg-ty', function (pt) { openPop(tsPop, pt); });
   addGear('tg-cur', function (pt) {
     if (isTouch) showToast('Custom Cursor only works on computer.');
     else openPop(curPop, pt);
@@ -3846,7 +3986,6 @@ $('tg-fdark').onchange = function (e) {
       }, true);
     };
     longPress($('tg-xh').parentNode, xsPop);
-    longPress($('tg-ty').parentNode, tsPop);
   }
   syncFabs();
 
