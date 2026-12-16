@@ -2514,8 +2514,11 @@ $('tg-fdark').onchange = function (e) {
     abLbl.textContent = 'ON' + (isYT ? ' (YouTube Ad-Stripper)' : '') + ' | Ads Removed/Blocked: ' + ab.blocked + ' | Popups: ' + ab.pops;
   };
 
+  var ytAdState = { active: false, muted: false, rate: 1 };
+
   var ytClean = function () {
     try {
+      // 1. Dismiss YouTube anti-adblock popup and resume video
       var enf = document.querySelectorAll('ytd-enforcement-message-view-model, tp-yt-paper-dialog:has(ytd-enforcement-message-view-model)');
       if (enf.length) {
         enf.forEach(function (n) { (n.closest('tp-yt-paper-dialog') || n).remove(); ab.blocked++; });
@@ -2525,21 +2528,40 @@ $('tg-fdark').onchange = function (e) {
         if (pv && pv.paused) pv.play();
       }
 
-      var vAds = document.querySelector('.video-ads');
-      if (vAds && vAds.children.length) {
-        vAds.innerHTML = '';
+      // 2. Click any visible Skip or Overlay Close buttons immediately
+      var skip = document.querySelector('.ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-ad-skip-button-container button, .ytp-ad-overlay-close-button');
+      if (skip) {
+        skip.click();
         ab.blocked++;
       }
 
+      // 3. If an ad was ALREADY playing when Ad Blocker turned on, force-finish it right away
       var pl = document.querySelector('.html5-video-player.ad-showing, #movie_player.ad-showing');
-      if (pl) {
-        pl.classList.remove('ad-showing', 'ad-interrupting');
-        var skip = document.querySelector('.ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-ad-skip-button-modern');
-        if (skip) skip.click();
-        ab.blocked++;
+      var v = document.querySelector('video.html5-main-video') || document.querySelector('video');
+
+      if (pl && v) {
+        if (!ytAdState.active) {
+          ytAdState.active = true;
+          ytAdState.muted = v.muted;
+          ytAdState.rate = v.playbackRate || 1;
+          ab.blocked++;
+        }
+        v.muted = true;
+        v.playbackRate = 16;
+        if (isFinite(v.duration) && v.duration > 0 && v.currentTime < v.duration - 0.1) {
+          v.currentTime = v.duration - 0.05;
+        }
+      } else if (ytAdState.active) {
+        // Restore your original mute state & playback speed as soon as the main video returns
+        ytAdState.active = false;
+        if (v) {
+          v.muted = ytAdState.muted;
+          v.playbackRate = ytAdState.rate;
+        }
       }
     } catch (e) {}
   };
+
 
   feat.ab = function (on) {
     ab.undo.forEach(function (f) { try { f(); } catch (e) {} });
