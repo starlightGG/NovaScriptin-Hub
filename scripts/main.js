@@ -1610,25 +1610,26 @@
   // ───────────────────────── Keybinds ─────────────────────────
   // Each entry: a button, a label, get/set for its key code, and what it does when pressed.
   // Pressing a keybind whose script is switched off silently does nothing.
-  var KEYS = [
+    var KEYS = [
     {
       btn: btnAcHideKey, label: 'AutoClicker panel',
       get: function () { return st.acHideKey; }, set: function (c) { st.acHideKey = c; },
+      active: function () { return tgAc.checked; },
       act: function () {
-        if (!tgAc.checked) return;
         acOvl.style.display = acOvl.style.display === 'none' ? 'block' : 'none';
       }
     },
     {
       btn: btnHubKey, label: 'Hub window',
       get: function () { return st.hubKey; }, set: function (c) { st.hubKey = c; },
+      active: function () { return true; },
       act: function () { hub.style.display = hub.style.display === 'none' ? 'flex' : 'none'; }
     },
     {
       btn: btnAiKey, label: 'Chatbot panel',
       get: function () { return st.aiKey; }, set: function (c) { st.aiKey = c; },
+      active: function () { return $('tg-ai').checked; },
       act: function () {
-        if (!$('tg-ai').checked) return;
         aiOvl.style.display = aiOvl.style.display === 'none' ? 'flex' : 'none';
       }
     }
@@ -1637,8 +1638,8 @@
     KEYS.push({
       btn: u.btn, label: 'AutoClicker slot ' + (i + 1),
       get: function () { return st.acSlots[i].key; }, set: function (c) { st.acSlots[i].key = c; },
+      active: function () { return tgAc.checked; },
       act: function () {
-        if (!tgAc.checked) return;
         var b = st.acSlots[i].btn;
         if (st.ac && st.acBtn === b) {
           setAc(0);
@@ -1649,6 +1650,7 @@
         }
       }
     });
+
     // Click type dropdown: a click type can only belong to one slot
     u.sel.onchange = function () {
       var v = parseInt(u.sel.value, 10);
@@ -1717,12 +1719,17 @@
     saveSettings();
   };
 
-  // Which keybind does this key code / mouse button belong to?
+  // Which ACTIVE keybind does this key code / mouse button belong to?
   var bindHit = function (code) {
     if (!code) return null;
-    for (var i = 0; i < KEYS.length; i++) if (KEYS[i].get() === code) return KEYS[i];
+    for (var i = 0; i < KEYS.length; i++) {
+      if (KEYS[i].get() === code && (!KEYS[i].active || KEYS[i].active())) {
+        return KEYS[i];
+      }
+    }
     return null;
   };
+
 
   var fireBind = function (item) {
       if (!item) return;
@@ -1746,6 +1753,108 @@
     var a = document.activeElement;
     return !!(a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable));
   };
+
+  // Swallow an event completely so the page and its shortcuts never see it
+  var stopEv = function (e) {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  };
+
+  var inNovaField = function () {
+    var a = shadow.activeElement;
+    return !!(a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName));
+  };
+
+  // Ctrl/Alt/Meta + key is a browser/OS shortcut (Ctrl+W, Ctrl+T...). Browsers don't let pages block
+  // those, so a bind is ignored while one is held (a bind ON Ctrl/Alt/Meta itself still works).
+  var modHeld = function (e) {
+    return (e.ctrlKey && !/^Control/.test(e.code)) ||
+           (e.altKey && !/^Alt/.test(e.code)) ||
+           (e.metaKey && !/^Meta/.test(e.code));
+  };
+
+  // True while a Ctrl / Alt / Meta that you bound is held down (Shift excluded so typing isn't broken)
+  var boundModHeld = function (e) {
+    // Fullscreen lock on: ANY Ctrl / Shift / Alt / Meta (bound or not) is disabled, only your binds still fire
+    if (st.kl && (e.ctrlKey || e.altKey || e.shiftKey || e.metaKey)) return true;
+    var b = function (a) { return bindHit(a + 'Left') || bindHit(a + 'Right'); };
+    return !!((e.ctrlKey && b('Control')) || (e.altKey && b('Alt')) || (e.metaKey && b('Meta')));
+  };
+
+  // Capture-phase shield: protects textboxes AND executes Nova keybinds before the website sees anything
+  ['keydown', 'keyup', 'keypress'].forEach(function (type) {
+    gOn(window, type, function (e) {
+      if (destroyed) return;
+
+
+      // Arm the tab-close warning BEFORE a bound modifier can swallow this event
+      if (type === 'keydown' && e.isTrusted && /^(Control|Alt|Meta)/.test(e.code)) {
+        st.modDown = 1;
+      }
+
+      // 1. If typing in a Nova textbox/select/textarea, block the site completely
+      if (inNovaField()) {
+        if (type === 'keydown' && e.key === 'Enter' && !e.shiftKey && shadow.activeElement === aiInput) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          handleAiSend();
+          return;
+        }
+        e.stopImmediatePropagation();
+        return;
+      }
+
+
+      // 2. Keybind recording mode: capture the physical key/button and block the site
+      if (st.currentRecording && /^(keydown|keyup|keypress)$/.test(type)) {
+        if (e.isTrusted) {
+          stopEv(e);
+          if (type === 'keydown') setBinding(e.code);
+        }
+        return;
+      }
+
+      // 3. Active keybinds (runs on keydown/keyup/keypress before website listeners)
+      if (e.isTrusted && /^(keydown|keyup|keypress)$/.test(type)) {
+        if (boundModHeld(e)) {
+          stopEv(e);
+          if (type === 'keydown') {
+            var hit = bindHit(e.code);
+            if (hit && !e.repeat) fireBind(hit);
+          }
+          return;
+        }
+
+        if (!typingInPage() && document.body.contentEditable !== 'true') {
+          if (modHeld(e) && !st.kl) {
+            if (type === 'keydown' && bindHit(e.code)) st.guardUntil = Date.now() + 1500;
+            return;
+          }
+          var which = bindHit(e.code);
+          if (which) {
+            stopEv(e);
+            if (type === 'keydown' && !e.repeat) fireBind(which);
+            return;
+          }
+        }
+      }
+
+      // 4. Block any other events originating directly on Nova's Shadow DOM host
+      if (e.target === host) {
+        e.stopImmediatePropagation();
+      }
+    }, true);
+  });
+
+  // Prevent websites from stealing focus while typing in Nova fields
+  gOn(window, 'focusin', function (e) {
+    if (destroyed) return;
+    if (inNovaField() && e.target !== host && !host.contains(e.target)) {
+      e.stopImmediatePropagation();
+      var active = shadow.activeElement;
+      if (active) setTimeout(function () { active.focus(); }, 0);
+    }
+  }, true);
 
   // Swallow an event completely so the page and its shortcuts never see it
   var stopEv = function (e) {
@@ -2899,11 +3008,15 @@ $('tg-fdark').onchange = function (e) {
   };
   // Focus the Docs/Slides hidden iframe properly, then the editable inside it
   ty.focusT = function (t) {
+    if (shadow.activeElement && shadow.activeElement.blur) {
+      shadow.activeElement.blur();
+    }
     if (t._frame) {
       try { t._frame.focus(); t._ownerWin.focus(); } catch (e) {}
     }
     if ((t._ownerDoc || document).activeElement !== t) t.focus();
   };
+
   ty.setVal = function (t, v) {
     var proto = t.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
     var d = Object.getOwnPropertyDescriptor(proto, 'value');
@@ -3053,7 +3166,9 @@ $('tg-fdark').onchange = function (e) {
 
   ty.start = function (targetEl) {
     ty.stop();
+    if (typeof tsText !== 'undefined' && tsText) ts.text = tsText.value;
     var t = targetEl || resolveEditTarget(document.activeElement) || lastEdit;
+
     if (!t || !t.isConnected) {
       showToast('Click a text field on the page first.');
       return;
@@ -3241,6 +3356,7 @@ $('tg-fdark').onchange = function (e) {
   var tsRunBtn = el('button', { c: 'nova-kbtn', style: 'width:auto;padding:4px 10px;font-size:11.5px', t: 'Run' });
   tsRunBtn.onclick = function (e) {
     e.stopPropagation();
+    ts.text = tsText.value; // Always grab the latest text from the box
     if (ty.run) {
       ty.finish('Fake Typer stopped.');
       return;
@@ -3249,6 +3365,7 @@ $('tg-fdark').onchange = function (e) {
       showToast('Set some text first.');
       return;
     }
+
 
     ty.run = 2;
     tsRunBtn.textContent = 'Stop';
