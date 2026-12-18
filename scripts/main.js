@@ -225,7 +225,8 @@
           st: !!$('tg-st').checked,
           clk: !!$('tg-clk').checked,
           note: !!$('tg-note').checked,
-          cur: !!$('tg-cur').checked
+          cur: !!$('tg-cur').checked,
+          mac: !!$('tg-mac').checked
         },
         noteText: noteTa.value
       }));
@@ -281,6 +282,7 @@
 
   var sTab = el('div', { id: 'tab-scripts', c: 'nova-sec active' }, [
     card('AutoClicker', 'Toggle overlay dashboard panel', 'tg-ac', 'ac-lbl'),
+    card('Macros', 'Record & replay mouse + keyboard | Keybind per macro (gear in panel)', 'tg-mac'),
     card('Stats Overlay', 'Draggable FPS & Google Ping | Saved on this site', 'tg-st'),
     card('Groq Chatbot', 'AI Companion Overlay Panel', 'tg-ai'),
     card('Auto Scroller', 'Scrolls the page down for you (speed below)', 'tg-scroll', '', [
@@ -489,6 +491,7 @@
   var tgt = null, acFab = null, syncFabs = null, syncHubGhost = null;
 
   gOn(document, 'mousemove', function (e) {
+    if (!e.isTrusted) return; // ignore macro-generated mouse moves
     st.x = e.clientX;
     st.y = e.clientY;
     if (e.target !== host) { st.px = e.clientX; st.py = e.clientY; }
@@ -610,7 +613,6 @@
   drag(ovl, ovl);
   drag(acOvl, acHdr);
   drag(aiOvl, aiHdr);
-
   // Resize the AI window from its top-left or bottom-right corner (size is saved on this site)
   var AISIZEKEY = 'novascriptin:aisize';
   var aiSize = function (w, h) {
@@ -872,7 +874,6 @@
       sel.addRange(range);
     } catch (e) {}
   };
-
   // ───────────────────────── Markdown + LaTeX math (built in, no CDN, no innerHTML) ─────────────────────────
   css.textContent +=
     '.nova-box .ai-md{white-space:normal;line-height:1.45}.ai-md>*{margin:0 0 7px}.ai-md>:last-child{margin-bottom:0}' +
@@ -1606,8 +1607,7 @@
       handleAiSend();
     }
   };
-
-  // ───────────────────────── Keybinds ─────────────────────────
+      // ───────────────────────── Keybinds ─────────────────────────
   // Each entry: a button, a label, get/set for its key code, and what it does when pressed.
   // Pressing a keybind whose script is switched off silently does nothing.
     var KEYS = [
@@ -1721,7 +1721,7 @@
 
   // Which ACTIVE keybind does this key code / mouse button belong to?
   var bindHit = function (code) {
-    if (!code) return null;
+    if (!code || st.macRec) return null; // no binds fire while a macro is being recorded
     for (var i = 0; i < KEYS.length; i++) {
       if (KEYS[i].get() === code && (!KEYS[i].active || KEYS[i].active())) {
         return KEYS[i];
@@ -2111,8 +2111,7 @@
   $('tg-edit').onchange = function (e) {
     document.body.contentEditable = e.target.checked ? 'true' : 'false';
   };
-
-  // ───────────────────────── Smart Dark Mode ─────────────────────────
+    // ───────────────────────── Smart Dark Mode ─────────────────────────
   // Reads each element's real computed colors. Only elements that actually
   // have a visible light background get darkened; transparent ones are left
   // alone (they show whatever is behind them). Dark text gets lightened,
@@ -2388,8 +2387,7 @@ $('tg-fdark').onchange = function (e) {
   $('tg-inv').onchange = function (e) {
     document.documentElement.classList.toggle('n-inv', e.target.checked);
   };
-
-  // ───────────────────────── Extra page tools ─────────────────────────
+    // ───────────────────────── Extra page tools ─────────────────────────
   var feat = {};
 
   // Unlock Copy & Right-Click
@@ -2940,8 +2938,7 @@ $('tg-fdark').onchange = function (e) {
     xh.style.display = on ? 'block' : 'none';
     if (on) drawXh();
   };
-
-  // ───────────────────────── Fake Typer ─────────────────────────
+    // ───────────────────────── Fake Typer ─────────────────────────
   var ts = { text: 'Hello! This is a test of the fake typer.', speed: 120, rate: 6, notice: 2, fix: true, enter: false };
   mergeSaved(ts, savedSet.ts, TS_K);
   var ty = { run: 0, t: 0 };
@@ -3435,9 +3432,7 @@ $('tg-fdark').onchange = function (e) {
       ty.stop();
     }
   };
-
-
-  // ───────────────────────── Custom Cursor (computer only) ─────────────────────────
+    // ───────────────────────── Custom Cursor (computer only) ─────────────────────────
   var cc = { style: 'ringdot', color: '#ffffff', size: 26, op: 100, smooth: 25, press: true, hide: true, emoji: '🎯', x: 0, y: 0, down: 0, raf: 0, on: 0 };
   mergeSaved(cc, savedSet.cc, CC_K);
   var curEl = el('div', { id: 'nova-cur' });
@@ -3955,8 +3950,525 @@ $('tg-fdark').onchange = function (e) {
   };
   scLoad();
   scRender();
+  
+    // ───────────────────────── Macros (record / replay mouse + keyboard) ─────────────────────────
+  css.textContent +=
+    '#nova-recbar{position:fixed;top:12px;right:12px;display:none;align-items:center;gap:10px;padding:8px 12px;border-radius:14px;box-shadow:6px 6px 12px var(--s1),-6px -6px 12px var(--s2);z-index:1000020;animation:nPop .3s ease forwards}' +
+    '#nova-mcur{position:fixed;left:0;top:0;width:16px;height:16px;margin:-8px 0 0 -8px;border-radius:50%;border:2px solid #ed8936;background:rgba(237,137,54,.35);z-index:1000004;pointer-events:none;display:none}' +
+    '.nova-mac-row{display:flex;gap:4px;align-items:center}' +
+    '#nova-mac-ovl{position:fixed;top:90px;left:20px;width:265px;max-height:80vh;overflow-y:auto;padding:16px;border-radius:18px;box-shadow:7px 7px 14px var(--s1),-7px -7px 14px var(--s2);z-index:999999;display:none;animation:nPop .3s ease forwards}' +
+    '@media (max-width:640px){#nova-mac-ovl{width:min(70vw,265px)}}';
 
-  // ───────────────────────── Side tabs, whole-card toggles, gear buttons, keybind settings ─────────────────────────
+  var MKEY = 'novascriptin:macros';
+  var MB = [1, 4, 2, 8, 16]; // MouseEvent.buttons bit for button 0..4
+  var macros = [];
+  var mrun = {}; // running macros by id
+  var mc = { rec: 0, ev: [], t0: 0, iv: 0, lm: 0, lx: -1, ly: -1, prev: null };
+
+  var macSave = function () {
+    try {
+      window.localStorage.setItem(MKEY, JSON.stringify(macros.map(function (m) {
+        return { id: m.id, name: m.name, ev: m.ev, key: m.key, loop: !!m.loop, dur: m.dur };
+      })));
+    } catch (e) { showToast("Couldn't save macros (storage full or blocked on this site)."); }
+  };
+  try {
+    var mvSaved = JSON.parse(window.localStorage.getItem(MKEY));
+    if (Array.isArray(mvSaved)) mvSaved.forEach(function (m) {
+      if (m && typeof m.name === 'string' && Array.isArray(m.ev)) {
+        macros.push({
+          id: String(m.id || Date.now().toString(36) + Math.random().toString(36).slice(2, 6)),
+          name: m.name, ev: m.ev, key: typeof m.key === 'string' ? m.key : '', loop: !!m.loop, dur: +m.dur || 0
+        });
+      }
+    });
+  } catch (e) {}
+
+  // ----- UI: its own Macros panel (switched on from the Macros card in the Scripts tab) -----
+  var mcur = el('div', { id: 'nova-mcur' });
+  shadow.appendChild(mcur);
+  var recTime = el('span', { style: 'font-family:monospace;font-size:13px;font-weight:800', t: '0:00' });
+  var recEnd = el('button', { c: 'nova-kbtn', style: 'width:auto;padding:6px 14px;color:#e53e3e', t: 'End' });
+  var recBar = el('div', { id: 'nova-recbar', c: 'nova-box dark' }, [
+    el('span', { style: 'color:#e53e3e;font-size:13px;font-weight:800', t: '\u25CF REC' }), recTime, recEnd
+  ]);
+  shadow.appendChild(recBar);
+  var macRecBtn = el('button', { c: 'nova-kbtn', t: '\u25CF Record macro' });
+  var macList = el('div', { style: 'display:flex;flex-direction:column;gap:6px;max-height:170px;overflow-y:auto;margin-top:8px;padding:2px' });
+  var macHdr = el('div', { c: 'nova-hdr' }, [el('span', { c: 'nova-ttl', style: 'font-size:14.5px', t: 'Macros' })]);
+  var macOvl = el('div', { id: 'nova-mac-ovl', c: 'nova-box dark' }, [macHdr, macRecBtn, macList]);
+  shadow.appendChild(macOvl);
+  drag(macOvl, macHdr);
+  var tgMac = $('tg-mac');
+    // ----- Playback helpers -----
+  var macTarget = function (x, y) {
+    var root = document.elementFromPoint(x, y);
+    if (!root || root === host || host.contains(root)) return null;
+    var d = getDeepTargetData(x, y);
+    if (d.cross) { warnFrame(); return null; }
+    return d.element ? d : null;
+  };
+  var macProps = function (d, b, buttons) {
+    return { bubbles: true, cancelable: true, composed: true, view: d.win, clientX: d.cx, clientY: d.cy, button: b, buttons: buttons };
+  };
+  var macHeld = function (r) {
+    var n = 0;
+    Object.keys(r.held).forEach(function (b) { n |= MB[b] || 0; });
+    return n;
+  };
+  var macPtr = function (d, type, p) {
+    if (d.win.PointerEvent) d.element.dispatchEvent(new d.win.PointerEvent(type, Object.assign({ pointerId: 1, pointerType: 'mouse', isPrimary: true }, p)));
+  };
+  var macMouse = function (d, type, p) {
+    return d.element.dispatchEvent(new d.win.MouseEvent(type, p));
+  };
+  var macCur = function (x, y) {
+    mcur.style.display = 'block';
+    mcur.style.transform = 'translate(' + x + 'px,' + y + 'px)';
+  };
+  var macMove = function (r, x, y) {
+    r.x = x;
+    r.y = y;
+    macCur(x, y);
+    var d = macTarget(x, y);
+    if (!d) return null;
+    if (d.element !== r.hover) {
+      var prevEl = r.hover && r.hover.isConnected ? r.hover : null;
+      if (prevEl) {
+        try { prevEl.dispatchEvent(new d.win.MouseEvent('mouseout', { bubbles: true, cancelable: true, composed: true, view: d.win, relatedTarget: d.element })); } catch (e) {}
+      }
+      d.element.dispatchEvent(new d.win.MouseEvent('mouseover', { bubbles: true, cancelable: true, composed: true, view: d.win, clientX: d.cx, clientY: d.cy, relatedTarget: prevEl }));
+      r.hover = d.element;
+    }
+    var p = macProps(d, 0, macHeld(r));
+    macPtr(d, 'pointermove', p);
+    macMouse(d, 'mousemove', p);
+    return d;
+  };
+  var macScroll = function (node, dx, dy) {
+    for (var n = node; n && n.nodeType === 1 && n !== document.body && n !== document.documentElement; n = n.parentElement) {
+      var cs = getComputedStyle(n);
+      var cy = /(auto|scroll)/.test(cs.overflowY) && n.scrollHeight > n.clientHeight;
+      var cx = /(auto|scroll)/.test(cs.overflowX) && n.scrollWidth > n.clientWidth;
+      if (cy || cx) { n.scrollBy(cx ? dx : 0, cy ? dy : 0); return; }
+    }
+  };
+  var macDown = function (r, ev) {
+    var d = macMove(r, ev.x, ev.y);
+    if (!d) return;
+    var b = ev.b || 0;
+    r.held[b] = 1;
+    r.downEl[b] = d.element;
+    var p = macProps(d, b, macHeld(r));
+    macPtr(d, 'pointerdown', p);
+    var ok = macMouse(d, 'mousedown', p);
+    if (ok && b === 0) {
+      // like a real click: focus what was clicked (or drop focus)
+      var f = d.element.closest ? d.element.closest('input,textarea,select,button,a[href],summary,[tabindex],[contenteditable=""],[contenteditable="true"]') : null;
+      var cur = d.doc.activeElement;
+      if (f && f.focus) {
+        if (f !== cur) {
+          f.focus();
+          if (/^(INPUT|TEXTAREA)$/.test(f.tagName)) { try { f.setSelectionRange(f.value.length, f.value.length); } catch (e) {} }
+        }
+      } else if (cur && cur !== d.doc.body && cur !== host && cur.blur) {
+        cur.blur();
+      }
+    }
+  };
+  var macUp = function (r, ev) {
+    var d = macMove(r, ev.x, ev.y);
+    var b = ev.b || 0;
+    delete r.held[b];
+    var down = r.downEl[b];
+    if (!d) return;
+    var p = macProps(d, b, macHeld(r));
+    macPtr(d, 'pointerup', p);
+    macMouse(d, 'mouseup', p);
+    var same = down && (down === d.element || (down.contains && down.contains(d.element)) || (d.element.contains && d.element.contains(down)));
+    if (!same || ev.nc) return;
+    var cp = Object.assign({ detail: 1 }, p);
+    if (b === 0) macMouse(d, 'click', cp);
+    else if (b === 1) macMouse(d, 'auxclick', cp);
+    else if (b === 2) macMouse(d, 'contextmenu', cp);
+  };
+  var macWheel = function (r, ev) {
+    var d = macMove(r, ev.x, ev.y);
+    if (!d) return;
+    var ok = d.element.dispatchEvent(new d.win.WheelEvent('wheel', Object.assign(macProps(d, 0, macHeld(r)), { deltaX: ev.dx || 0, deltaY: ev.dy || 0, deltaMode: 0 })));
+    if (ok) macScroll(d.element, ev.dx || 0, ev.dy || 0); // page scrolling itself is replayed by the recorded scroll positions
+  };
+
+  // Keyboard: goes to whatever is focused right now
+  var macActive = function () {
+    var a = document.activeElement;
+    if (!a || a === host) return document.body;
+    for (var i = 0; i < 6; i++) {
+      if (a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement;
+      else if (a.tagName === 'IFRAME') {
+        try {
+          var ia = a.contentDocument && a.contentDocument.activeElement;
+          if (ia) a = ia; else break;
+        } catch (e) { break; }
+      } else break;
+    }
+    return a;
+  };
+  var macEditable = function (a) {
+    if (!a || a.nodeType !== 1 || a.disabled || a.readOnly) return false;
+    if (a.tagName === 'TEXTAREA') return true;
+    if (a.tagName === 'INPUT') return /^(text|search|email|url|tel|password|number)?$/i.test(a.type);
+    return !!a.isContentEditable;
+  };
+  var macInsert = function (a, ch) {
+    if (!macEditable(a)) return;
+    var ok = false;
+    try { ok = a.ownerDocument.execCommand('insertText', false, ch); } catch (e) {}
+    if (!ok && 'value' in a) ty.setVal(a, a.value + ch);
+  };
+  var macDel = function (a, fwd) {
+    if (!macEditable(a)) return;
+    var ok = false;
+    try { ok = a.ownerDocument.execCommand(fwd ? 'forwardDelete' : 'delete', false, null); } catch (e) {}
+    if (!ok && !fwd && 'value' in a) ty.setVal(a, a.value.slice(0, -1));
+  };
+  var macKeyEv = function (r, ev, up) {
+    var a = macActive();
+    var win = (a.ownerDocument && a.ownerDocument.defaultView) || window;
+    var f = ev.f || 0;
+    var init = {
+      key: ev.k, code: ev.c, keyCode: ev.kc || 0, which: ev.kc || 0, bubbles: true, cancelable: true, composed: true, view: win,
+      shiftKey: !!(f & 1), ctrlKey: !!(f & 2), altKey: !!(f & 4), metaKey: !!(f & 8)
+    };
+    if (up) {
+      delete r.keys[ev.c];
+      a.dispatchEvent(new win.KeyboardEvent('keyup', init));
+      return;
+    }
+    r.keys[ev.c] = ev;
+    var ok = a.dispatchEvent(new win.KeyboardEvent('keydown', init));
+    if (!ok) return;
+    var k = ev.k || '';
+    if (k.length === 1 && !(f & 14)) {
+      var code1 = k.charCodeAt(0);
+      var kp = a.dispatchEvent(new win.KeyboardEvent('keypress', Object.assign({}, init, { charCode: code1, keyCode: code1, which: code1 })));
+      if (kp) macInsert(a, k);
+    } else if (k === 'Enter' && !(f & 14)) {
+      var kp2 = a.dispatchEvent(new win.KeyboardEvent('keypress', Object.assign({}, init, { charCode: 13, keyCode: 13, which: 13 })));
+      if (kp2) {
+        if (a.tagName === 'TEXTAREA') macInsert(a, '\n');
+        else if (a.tagName !== 'INPUT' && a.isContentEditable) { try { a.ownerDocument.execCommand('insertParagraph', false, null); } catch (e) {} }
+        else if (a.tagName === 'INPUT' && a.form) { try { a.form.requestSubmit(); } catch (e) {} }
+      }
+    } else if ((k === 'Backspace' || k === 'Delete') && !(f & 14)) {
+      macDel(a, k === 'Delete');
+    }
+  };
+
+  var macExec = function (r, ev) {
+    switch (ev.e) {
+      case 'm': macMove(r, ev.x, ev.y); break;
+      case 'd': macDown(r, ev); break;
+      case 'u': macUp(r, ev); break;
+      case 'w': macWheel(r, ev); break;
+      case 's':
+        try { window.scrollTo({ left: ev.x, top: ev.y, behavior: 'instant' }); } catch (e) { window.scrollTo(ev.x, ev.y); }
+        break;
+      case 'kd': macKeyEv(r, ev, 0); break;
+      case 'ku': macKeyEv(r, ev, 1); break;
+    }
+  };
+
+  // Let go of anything still held when a macro stops
+  var macRelease = function (r) {
+    try {
+      Object.keys(r.held).forEach(function (b) { macUp(r, { x: r.x, y: r.y, b: +b, nc: 1 }); });
+      Object.keys(r.keys).forEach(function (c) { macKeyEv(r, r.keys[c], 1); });
+    } catch (e) {}
+    r.held = {};
+    r.keys = {};
+  };
+
+  var macStop = function (m, quiet) {
+    var r = mrun[m.id];
+    if (!r) return;
+    r.on = 0;
+    clearTimeout(r.tm);
+    delete mrun[m.id];
+    macRelease(r);
+    if (!Object.keys(mrun).length) mcur.style.display = 'none';
+    macRender();
+    if (!quiet) showToast('Macro "' + m.name + '" stopped.');
+  };
+  var macStopAll = function () {
+    macros.forEach(function (m) { macStop(m, true); });
+  };
+  var macRun = function (m, r) {
+    if (!r.on) return;
+    while (r.i < m.ev.length) {
+      var ev = m.ev[r.i];
+      var wait = ev.t - (performance.now() - r.t0);
+      if (wait > 4) {
+        r.tm = setTimeout(function () { macRun(m, r); }, wait);
+        return;
+      }
+      r.i++;
+      try { macExec(r, ev); } catch (e) {}
+      if (!r.on) return;
+    }
+    if (m.loop) {
+      macRelease(r);
+      r.tm = setTimeout(function () {
+        if (!r.on) return;
+        r.i = 0;
+        r.t0 = performance.now();
+        macRun(m, r);
+      }, 150);
+    } else {
+      macStop(m, true);
+    }
+  };
+  var macPlay = function (m) {
+    if (destroyed || mc.rec || mrun[m.id]) return;
+    if (!m.ev.length) { showToast('This macro is empty.'); return; }
+    macStopAll();
+    if (st.ac) setAc(0);
+    var r = { on: 1, i: 0, t0: performance.now(), tm: 0, held: {}, keys: {}, downEl: {}, x: 0, y: 0, hover: null };
+    mrun[m.id] = r;
+    macRender();
+    macRun(m, r);
+  };
+  var macToggle = function (m) {
+    if (mrun[m.id]) { macStop(m); return; }
+    macPlay(m);
+    if (mrun[m.id]) showToast('Running "' + m.name + '"' + (m.loop ? ' (loop). Press it again to stop.' : '.'));
+  };
+
+  // ----- Keybinds for macros (they join the normal keybind system) -----
+  var macAddKey = function (m) {
+    if (m.key && KEYS.some(function (k) { return k.get() === m.key; })) m.key = ''; // already used elsewhere
+    var item = {
+      btn: el('button', { c: 'nova-kbtn', t: bindLabel(m.key) }),
+      label: 'Macro "' + m.name + '"',
+      get: function () { return m.key; },
+      set: function (c) { m.key = c; macSave(); },
+      active: function () { return tgMac.checked && !mc.rec; },
+      act: function () { macToggle(m); }
+    };
+    m.item = item;
+    KEYS.push(item);
+    setupKeybindButton(item);
+  };
+  var macDelete = function (m) {
+    macStop(m, true);
+    if (m.item) {
+      var i = KEYS.indexOf(m.item);
+      if (i > -1) KEYS.splice(i, 1);
+      if (st.currentRecording === m.item.btn) st.currentRecording = null;
+    }
+    macros = macros.filter(function (x) { return x !== m; });
+    macSave();
+    macRender();
+    showToast('Macro deleted.');
+  };
+  var macName = function () {
+    for (var n = 1; ; n++) {
+      var nm = 'Macro ' + n;
+      if (!macros.some(function (m) { return m.name === nm; })) return nm;
+    }
+  };
+
+  // ----- List + settings popup -----
+  var macPop = mkPop('Macro Settings');
+  var macOpenPop = function (m, pt) {
+    var name = el('input', { type: 'text', c: 'nova-in', value: m.name, maxLength: 30 });
+    stopKeys(name);
+    name.onchange = function () {
+      var v = name.value.trim();
+      if (!v) { name.value = m.name; return; }
+      m.name = v;
+      if (m.item) m.item.label = 'Macro "' + v + '"';
+      macSave();
+      macRender();
+    };
+    var loop = el('button', { c: 'nova-kbtn' });
+    var syncLoop = function () {
+      loop.textContent = 'Loop: ' + (m.loop ? 'ON' : 'OFF');
+      loop.classList.toggle('recording', !!m.loop);
+    };
+    syncLoop();
+    loop.onclick = function () { m.loop = !m.loop; syncLoop(); macSave(); macRender(); };
+    var del = el('button', { c: 'nova-kbtn', style: 'color:#e53e3e', t: 'Delete macro' });
+    del.onclick = function () {
+      askConfirm('Delete macro?', '"' + m.name + '" will be gone for good.', 'Delete', function () {
+        macPop.p.style.display = 'none';
+        macDelete(m);
+      });
+    };
+    var row = function (label, node) {
+      return el('div', { c: 'nova-col', style: 'margin-bottom:10px' }, [el('label', { t: label }), node]);
+    };
+    macPop.body.replaceChildren(
+      el('p', { c: 'nova-hint', t: 'Keybind: click the button, then press a key (LShift, RShift, any key) or a mouse button (middle, right, back, forward). Click it again to disable. Works while Macros is switched on.' }),
+      row('Name', name),
+      row('Set keybind to run', m.item.btn),
+      row('Repeat', loop),
+      del
+    );
+    openPop(macPop, pt);
+  };
+  var macRender = function () {
+    macList.replaceChildren();
+    if (!macros.length) {
+      macList.appendChild(el('p', { style: 'margin:0;font-size:11px;color:var(--sub)', t: 'No macros yet. Press Record macro.' }));
+      return;
+    }
+    macros.forEach(function (m) {
+      var run = !!mrun[m.id];
+      var b = el('button', {
+        c: 'nova-kbtn',
+        style: 'flex:1;min-width:0;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap',
+        t: (run ? '\u25A0 ' : '\u25B6 ') + m.name + (m.loop ? ' \u21BB' : '') + '  ' + (m.dur / 1000).toFixed(1) + 's'
+      });
+      if (run) b.classList.add('recording');
+      var g = el('button', { c: 'nova-gear', t: '\u2699\uFE0E', title: 'Macro settings' });
+      b.onclick = function () { macToggle(m); };
+      g.onclick = function (e) {
+        e.stopPropagation();
+        var rc = g.getBoundingClientRect();
+        macOpenPop(m, { clientX: rc.left - 270, clientY: rc.top });
+      };
+      macList.appendChild(el('div', { c: 'nova-mac-row' }, [b, g]));
+    });
+  };
+
+  // ----- Recording -----
+  var recPush = function (o) {
+    if (mc.ev.length >= 30000) return;
+    o.t = Math.round(performance.now() - mc.t0);
+    mc.ev.push(o);
+  };
+  var recNova = function (e) {
+    return e.target === host || (e.composedPath && e.composedPath().indexOf(host) > -1);
+  };
+  var recFlags = function (e) {
+    return (e.shiftKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.altKey ? 4 : 0) | (e.metaKey ? 8 : 0);
+  };
+  var recH = {
+    pointermove: function (e) {
+      if (!e.isTrusted || recNova(e)) return;
+      var n = performance.now();
+      if (n - mc.lm < 25 || (e.clientX === mc.lx && e.clientY === mc.ly)) return;
+      mc.lm = n;
+      mc.lx = e.clientX;
+      mc.ly = e.clientY;
+      recPush({ e: 'm', x: Math.round(e.clientX), y: Math.round(e.clientY) });
+    },
+    pointerdown: function (e) {
+      if (!e.isTrusted || recNova(e)) return;
+      recPush({ e: 'd', x: Math.round(e.clientX), y: Math.round(e.clientY), b: e.button });
+    },
+    pointerup: function (e) {
+      if (!e.isTrusted || recNova(e)) return;
+      recPush({ e: 'u', x: Math.round(e.clientX), y: Math.round(e.clientY), b: e.button });
+    },
+    wheel: function (e) {
+      if (!e.isTrusted || recNova(e)) return;
+      var k = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? window.innerHeight : 1;
+      recPush({ e: 'w', x: Math.round(e.clientX), y: Math.round(e.clientY), dx: Math.round(e.deltaX * k), dy: Math.round(e.deltaY * k) });
+    },
+    keydown: function (e) {
+      if (!e.isTrusted || e.repeat || recNova(e)) return;
+      recPush({ e: 'kd', c: e.code, k: e.key, kc: e.keyCode, f: recFlags(e) });
+    },
+    keyup: function (e) {
+      if (!e.isTrusted || recNova(e)) return;
+      recPush({ e: 'ku', c: e.code, k: e.key, kc: e.keyCode, f: recFlags(e) });
+    }
+  };
+  var recScroll = function () {
+    recPush({ e: 's', x: Math.round(window.scrollX), y: Math.round(window.scrollY) });
+  };
+
+  var macRecStart = function () {
+    if (mc.rec || destroyed) return;
+    macStopAll();
+    if (st.ac) setAc(0);
+    if (st.currentRecording) { // cancel a keybind that was waiting for a key
+      var rb = st.currentRecording;
+      var old = KEYS.filter(function (k) { return k.btn === rb; })[0];
+      rb.classList.remove('recording');
+      if (old) rb.textContent = bindLabel(old.get());
+      st.currentRecording = null;
+    }
+    mc.rec = 1;
+    st.macRec = 1;
+    mc.ev = [];
+    mc.t0 = performance.now();
+    mc.lm = 0;
+    mc.lx = mc.ly = -1;
+    mc.prev = { hub: hub.style.display, mac: macOvl.style.display, pop: macPop.p.style.display };
+    hub.style.display = 'none';
+    macOvl.style.display = 'none';
+    macPop.p.style.display = 'none';
+    Object.keys(recH).forEach(function (t) { window.addEventListener(t, recH[t], { capture: true, passive: true }); });
+    window.addEventListener('scroll', recScroll, { passive: true });
+    recBar.style.display = 'flex';
+    recTime.textContent = '0:00';
+    mc.iv = setInterval(function () {
+      var s = Math.floor((performance.now() - mc.t0) / 1000);
+      recTime.textContent = Math.floor(s / 60) + ':' + pad2(s % 60);
+    }, 250);
+    showToast('Recording. Do your moves, clicks and typing, then tap End (top right).');
+  };
+
+  var macRecEnd = function (save) {
+    if (!mc.rec) return;
+    mc.rec = 0;
+    st.macRec = 0;
+    clearInterval(mc.iv);
+    Object.keys(recH).forEach(function (t) { window.removeEventListener(t, recH[t], true); });
+    window.removeEventListener('scroll', recScroll);
+    recBar.style.display = 'none';
+    if (mc.prev) {
+      hub.style.display = mc.prev.hub;
+      macOvl.style.display = mc.prev.mac;
+      macPop.p.style.display = mc.prev.pop;
+      mc.prev = null;
+    }
+    if (!save) return;
+    var evs = mc.ev;
+    mc.ev = [];
+    if (!evs.length) { showToast('Nothing was recorded.'); return; }
+    var t0 = evs[0].t; // start the macro at its first action
+    evs.forEach(function (x) { x.t -= t0; });
+    var m = {
+      id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+      name: macName(), ev: evs, key: '', loop: false, dur: evs[evs.length - 1].t
+    };
+    macros.push(m);
+    macAddKey(m);
+    macSave();
+    macRender();
+    showToast('Saved "' + m.name + '". Tap it to run, or use its gear for keybind / loop / delete.');
+  };
+
+  macRecBtn.onclick = macRecStart;
+  recEnd.onclick = function () { macRecEnd(1); };
+  tgMac.onchange = function () {
+    macOvl.style.display = tgMac.checked ? 'block' : 'none';
+    if (!tgMac.checked) {
+      macStopAll();
+      if (mc.rec) macRecEnd(0);
+    }
+  };
+  macros.forEach(macAddKey);
+  macRender();
+  feat._mac = function () {
+    macStopAll();
+    if (mc.rec) macRecEnd(0);
+  };
+      // ───────────────────────── Side tabs, whole-card toggles, gear buttons, keybind settings ─────────────────────────
   css.textContent +=
     '#novascriptin-hub{width:75vw;height:75vh;min-width:340px;min-height:260px}' +
     '.nova-main{display:flex;flex:1;min-height:0;gap:14px}' +
@@ -4133,9 +4645,9 @@ $('tg-fdark').onchange = function (e) {
     $('tg-' + k).onchange = function (e) { feat[k](e.target.checked); };
   });
 
-  // ----- Persist & restore Stats / Clock / Scratchpad / Cursor state -----
+  // ----- Persist & restore Stats / Clock / Scratchpad / Cursor / Macros state -----
   (function () {
-    ['st', 'clk', 'note', 'cur'].forEach(function (k) {
+    ['st', 'clk', 'note', 'cur', 'mac'].forEach(function (k) {
       $('tg-' + k).addEventListener('change', saveSettings);
     });
     noteTa.addEventListener('input', saveSettings);
@@ -4156,6 +4668,7 @@ $('tg-fdark').onchange = function (e) {
     if (tog.clk) turnOn('clk');
     if (tog.note) turnOn('note');
     if (tog.cur && !isTouch) turnOn('cur'); // cursor is desktop-only
+    if (tog.mac) turnOn('mac');
 
     if (typeof sv.noteText === 'string') noteTa.value = sv.noteText;
   })();
@@ -4169,7 +4682,7 @@ $('tg-fdark').onchange = function (e) {
   });
 
   $('tg-dark').onchange = function (e) {
-    [hub, ovl, acOvl, toast, aiOvl, clk, noteOvl, xsPop.p, tsPop.p, curPop.p, tmrOvl, scOvl, cfmBox, hubGhost, acPop.p, aiPop.p, acFab, acpFab, hubFab, aiFab].forEach(function (x) {
+    [hub, ovl, acOvl, toast, aiOvl, clk, noteOvl, xsPop.p, tsPop.p, curPop.p, tmrOvl, scOvl, cfmBox, hubGhost, acPop.p, aiPop.p, acFab, acpFab, hubFab, aiFab, macPop.p, recBar, macOvl].forEach(function (x) {
       if (x) x.classList.toggle('dark', e.target.checked);
     });
     saveSettings();
