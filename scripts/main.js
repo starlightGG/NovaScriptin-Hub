@@ -282,7 +282,7 @@
 
   var sTab = el('div', { id: 'tab-scripts', c: 'nova-sec active' }, [
     card('AutoClicker', 'Toggle overlay dashboard panel', 'tg-ac', 'ac-lbl'),
-    card('Macros', 'Record & replay mouse + keyboard | Keybind per macro (gear in panel)', 'tg-mac'),
+    card('Macros', 'Record & replay mouse, keyboard, text selection, Ctrl+A/C/X/V | Keybind per macro (gear in panel)', 'tg-mac'),
     card('Stats Overlay', 'Draggable FPS & Google Ping | Saved on this site', 'tg-st'),
     card('Groq Chatbot', 'AI Companion Overlay Panel', 'tg-ai'),
     card('Auto Scroller', 'Scrolls the page down for you (speed below)', 'tg-scroll', '', [
@@ -613,6 +613,7 @@
   drag(ovl, ovl);
   drag(acOvl, acHdr);
   drag(aiOvl, aiHdr);
+
   // Resize the AI window from its top-left or bottom-right corner (size is saved on this site)
   var AISIZEKEY = 'novascriptin:aisize';
   var aiSize = function (w, h) {
@@ -1607,7 +1608,7 @@
       handleAiSend();
     }
   };
-      // ───────────────────────── Keybinds ─────────────────────────
+    // ───────────────────────── Keybinds ─────────────────────────
   // Each entry: a button, a label, get/set for its key code, and what it does when pressed.
   // Pressing a keybind whose script is switched off silently does nothing.
     var KEYS = [
@@ -2387,7 +2388,8 @@ $('tg-fdark').onchange = function (e) {
   $('tg-inv').onchange = function (e) {
     document.documentElement.classList.toggle('n-inv', e.target.checked);
   };
-    // ───────────────────────── Extra page tools ─────────────────────────
+
+  // ───────────────────────── Extra page tools ─────────────────────────
   var feat = {};
 
   // Unlock Copy & Right-Click
@@ -3432,7 +3434,9 @@ $('tg-fdark').onchange = function (e) {
       ty.stop();
     }
   };
-    // ───────────────────────── Custom Cursor (computer only) ─────────────────────────
+
+
+  // ───────────────────────── Custom Cursor (computer only) ─────────────────────────
   var cc = { style: 'ringdot', color: '#ffffff', size: 26, op: 100, smooth: 25, press: true, hide: true, emoji: '🎯', x: 0, y: 0, down: 0, raf: 0, on: 0 };
   mergeSaved(cc, savedSet.cc, CC_K);
   var curEl = el('div', { id: 'nova-cur' });
@@ -3963,7 +3967,7 @@ $('tg-fdark').onchange = function (e) {
   var MB = [1, 4, 2, 8, 16]; // MouseEvent.buttons bit for button 0..4
   var macros = [];
   var mrun = {}; // running macros by id
-  var mc = { rec: 0, ev: [], t0: 0, iv: 0, lm: 0, lx: -1, ly: -1, prev: null };
+  var mc = { rec: 0, ev: [], t0: 0, iv: 0, lm: 0, lx: -1, ly: -1, prev: null, ax: 0, ay: 0, at: 0 };
 
   var macSave = function () {
     try {
@@ -4000,8 +4004,11 @@ $('tg-fdark').onchange = function (e) {
   shadow.appendChild(macOvl);
   drag(macOvl, macHdr);
   var tgMac = $('tg-mac');
-    // ----- Playback helpers -----
+
+  // ----- Playback helpers -----
   var macTarget = function (x, y) {
+    var lock = document.pointerLockElement; // while the mouse is locked, the browser sends everything to the locked element
+    if (lock && lock !== host) return { element: lock, doc: document, win: window, cx: x, cy: y, frame: false, cross: false };
     var root = document.elementFromPoint(x, y);
     if (!root || root === host || host.contains(root)) return null;
     var d = getDeepTargetData(x, y);
@@ -4044,6 +4051,21 @@ $('tg-fdark').onchange = function (e) {
     macPtr(d, 'pointermove', p);
     macMouse(d, 'mousemove', p);
     return d;
+  };
+  // Relative movement for a locked mouse (what games read through movementX / movementY)
+  var macMoveRel = function (r, dx, dy) {
+    var lock = document.pointerLockElement;
+    if (!lock || lock === host) {
+      if (!r.warnLock) {
+        r.warnLock = 1;
+        showToast("This macro has locked-mouse movement but the pointer isn't locked. Click the game to lock it, then run the macro.");
+      }
+      return;
+    }
+    var d = { element: lock, doc: document, win: window, cx: r.x || Math.round(window.innerWidth / 2), cy: r.y || Math.round(window.innerHeight / 2) };
+    var p = Object.assign(macProps(d, 0, macHeld(r)), { movementX: dx, movementY: dy });
+    macPtr(d, 'pointermove', p);
+    macMouse(d, 'mousemove', p);
   };
   var macScroll = function (node, dx, dy) {
     for (var n = node; n && n.nodeType === 1 && n !== document.body && n !== document.documentElement; n = n.parentElement) {
@@ -4124,13 +4146,86 @@ $('tg-fdark').onchange = function (e) {
     if (!macEditable(a)) return;
     var ok = false;
     try { ok = a.ownerDocument.execCommand('insertText', false, ch); } catch (e) {}
-    if (!ok && 'value' in a) ty.setVal(a, a.value + ch);
+    if (!ok && 'value' in a) {
+      var s = a.selectionStart, n = a.selectionEnd;
+      if (typeof s !== 'number') { ty.setVal(a, a.value + ch); return; }
+      ty.setVal(a, a.value.slice(0, s) + ch + a.value.slice(n));
+      try { a.setSelectionRange(s + ch.length, s + ch.length); } catch (e) {}
+    }
   };
   var macDel = function (a, fwd) {
     if (!macEditable(a)) return;
     var ok = false;
     try { ok = a.ownerDocument.execCommand(fwd ? 'forwardDelete' : 'delete', false, null); } catch (e) {}
-    if (!ok && !fwd && 'value' in a) ty.setVal(a, a.value.slice(0, -1));
+    if (!ok && 'value' in a) {
+      var s = a.selectionStart, n = a.selectionEnd;
+      if (typeof s !== 'number') { if (!fwd) ty.setVal(a, a.value.slice(0, -1)); return; }
+      if (s === n) { if (fwd) n++; else if (s > 0) s--; }
+      ty.setVal(a, a.value.slice(0, s) + a.value.slice(n));
+      try { a.setSelectionRange(s, s); } catch (e) {}
+    }
+  };
+
+  // Selection + clipboard (Ctrl+A / C / X / V, undo / redo)
+  var macSelText = function (a) {
+    try {
+      if ('value' in a && typeof a.selectionStart === 'number') return a.value.slice(a.selectionStart, a.selectionEnd);
+    } catch (e) {}
+    var w = (a.ownerDocument && a.ownerDocument.defaultView) || window;
+    return String(w.getSelection ? w.getSelection() : '');
+  };
+  var macSelectAll = function (a) {
+    try {
+      if ((a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') && typeof a.select === 'function') { a.select(); return; }
+    } catch (e) {}
+    var d = a.ownerDocument || document, ok = false;
+    try { ok = d.execCommand('selectAll'); } catch (e) {}
+    if (!ok) { try { d.defaultView.getSelection().selectAllChildren(d.body); } catch (e) {} }
+  };
+  var macDelSel = function (a) {
+    if (!macEditable(a)) return;
+    if ('value' in a && typeof a.selectionStart === 'number') {
+      var s = a.selectionStart, n = a.selectionEnd;
+      if (s === n) return;
+      ty.setVal(a, a.value.slice(0, s) + a.value.slice(n));
+      try { a.setSelectionRange(s, s); } catch (e) {}
+    } else {
+      try { a.ownerDocument.execCommand('delete', false, null); } catch (e) {}
+    }
+  };
+  var macClip = function (r, kind, txt) {
+    var a = macActive();
+    var d = a.ownerDocument || document;
+    if (kind === 'paste') {
+      var t = r.clip != null ? r.clip : txt; // what this run copied, else what was pasted while recording
+      if (t) macInsert(a, t);
+      return;
+    }
+    // Copy / cut only fill the macro's own memory. Your real clipboard is never touched.
+    var s = macSelText(a);
+    if (s) r.clip = s;
+    if (kind === 'cut' && s) macDelSel(a);
+  };
+  var macPathNode = function (path) {
+    var n = document.body;
+    for (var i = 0; n && i < path.length; i++) n = n.childNodes[path[i]];
+    return n || null;
+  };
+  var macSel = function (r, ev) {
+    try {
+      if (ev.k === 'i') {
+        var a = macActive();
+        if (a && 'value' in a && typeof a.selectionStart === 'number') a.setSelectionRange(ev.s, ev.n, ev.d || 'none');
+      } else if (ev.k === 'x') {
+        window.getSelection().removeAllRanges();
+      } else if (ev.k === 'd') {
+        var an = macPathNode(ev.a), fnode = macPathNode(ev.f);
+        if (an && fnode) {
+          var clampO = function (nd, o) { return Math.min(o, nd.nodeType === 3 ? nd.nodeValue.length : nd.childNodes.length); };
+          window.getSelection().setBaseAndExtent(an, clampO(an, ev.ao), fnode, clampO(fnode, ev.fo));
+        }
+      }
+    } catch (e) {}
   };
   var macKeyEv = function (r, ev, up) {
     var a = macActive();
@@ -4149,6 +4244,16 @@ $('tg-fdark').onchange = function (e) {
     var ok = a.dispatchEvent(new win.KeyboardEvent('keydown', init));
     if (!ok) return;
     var k = ev.k || '';
+    if ((f & 10) && !(f & 4)) { // Ctrl / Cmd shortcuts
+      var lk = k.toLowerCase();
+      if (lk === 'a') macSelectAll(a);
+      else if (lk === 'c') macClip(r, 'copy');
+      else if (lk === 'x') macClip(r, 'cut');
+      else if (lk === 'v') macClip(r, 'paste', ev.txt);
+      else if (lk === 'z') { try { a.ownerDocument.execCommand(f & 1 ? 'redo' : 'undo'); } catch (e) {} }
+      else if (lk === 'y') { try { a.ownerDocument.execCommand('redo'); } catch (e) {} }
+      return;
+    }
     if (k.length === 1 && !(f & 14)) {
       var code1 = k.charCodeAt(0);
       var kp = a.dispatchEvent(new win.KeyboardEvent('keypress', Object.assign({}, init, { charCode: code1, keyCode: code1, which: code1 })));
@@ -4168,6 +4273,7 @@ $('tg-fdark').onchange = function (e) {
   var macExec = function (r, ev) {
     switch (ev.e) {
       case 'm': macMove(r, ev.x, ev.y); break;
+      case 'mm': macMoveRel(r, ev.dx, ev.dy); break;
       case 'd': macDown(r, ev); break;
       case 'u': macUp(r, ev); break;
       case 'w': macWheel(r, ev); break;
@@ -4176,6 +4282,10 @@ $('tg-fdark').onchange = function (e) {
         break;
       case 'kd': macKeyEv(r, ev, 0); break;
       case 'ku': macKeyEv(r, ev, 1); break;
+      case 'sel': macSel(r, ev); break;
+      case 'copy': macClip(r, 'copy'); break;
+      case 'cut': macClip(r, 'cut'); break;
+      case 'paste': macClip(r, 'paste', ev.txt); break;
     }
   };
 
@@ -4343,10 +4453,20 @@ $('tg-fdark').onchange = function (e) {
   };
 
   // ----- Recording -----
-  var recPush = function (o) {
+  var recPush = function (o, t) {
+    if (o.e !== 'mm' && (mc.ax || mc.ay)) recFlushMove(); // keep locked-mouse movement in order with other events
     if (mc.ev.length >= 30000) return;
-    o.t = Math.round(performance.now() - mc.t0);
+    o.t = t != null ? t : Math.round(performance.now() - mc.t0);
     mc.ev.push(o);
+  };
+  // Locked mouse: the cursor position never changes, so record how far it moved instead
+  var recFlushMove = function () {
+    var dx = mc.ax, dy = mc.ay;
+    mc.ax = mc.ay = 0;
+    if (dx || dy) recPush({ e: 'mm', dx: dx, dy: dy }, mc.at);
+  };
+  var recPL = function () {
+    showToast(document.pointerLockElement ? 'Mouse lock detected. Recording how you move the mouse.' : 'Mouse lock released.');
   };
   var recNova = function (e) {
     return e.target === host || (e.composedPath && e.composedPath().indexOf(host) > -1);
@@ -4354,10 +4474,73 @@ $('tg-fdark').onchange = function (e) {
   var recFlags = function (e) {
     return (e.shiftKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.altKey ? 4 : 0) | (e.metaKey ? 8 : 0);
   };
+  // Selection snapshots (text selected by mouse / shift+arrows / Ctrl+A, caret position in inputs)
+  var recPath = function (node) {
+    var path = [];
+    while (node && node !== document.body) {
+      var par = node.parentNode;
+      if (!par) return null;
+      path.unshift(Array.prototype.indexOf.call(par.childNodes, node));
+      node = par;
+    }
+    return node === document.body ? path : null;
+  };
+  var recSnap = function () {
+    var a = document.activeElement;
+    while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement;
+    if (a === host) return null;
+    try {
+      if (a && 'value' in a && typeof a.selectionStart === 'number') {
+        return { k: 'i', s: a.selectionStart, n: a.selectionEnd, d: a.selectionDirection || 'none' };
+      }
+    } catch (e) {}
+    var sel = window.getSelection();
+    if (!sel || !sel.rangeCount) return { k: 'x' };
+    var pa = recPath(sel.anchorNode), pf = recPath(sel.focusNode);
+    if (!pa || !pf) return null;
+    return { k: 'd', a: pa, ao: sel.anchorOffset, f: pf, fo: sel.focusOffset };
+  };
+  var recSelLater = function () {
+    var t = Math.round(performance.now() - mc.t0);
+    setTimeout(function () {
+      if (!mc.rec) return;
+      var s = recSnap();
+      if (!s) return;
+      var j = JSON.stringify(s);
+      if (j === mc.lastSnap) return;
+      mc.lastSnap = j;
+      s.e = 'sel';
+      recPush(s, t);
+    }, 0);
+  };
+  // Copy / cut / paste: keyboard ones are replayed from their keys; menu ones become their own events
+  var CLIP_KEY = { copy: 'c', cut: 'x', paste: 'v' };
+  var recClip = function (kind, txt) {
+    var now = performance.now() - mc.t0;
+    for (var i = mc.ev.length - 1; i >= 0 && now - mc.ev[i].t < 1500; i--) {
+      var x = mc.ev[i];
+      if (x.e === 'kd' && (x.f & 10) && !(x.f & 4) && String(x.k).toLowerCase() === CLIP_KEY[kind]) {
+        if (kind === 'paste') x.txt = txt;
+        return;
+      }
+    }
+    var o = { e: kind };
+    if (kind === 'paste') o.txt = txt;
+    recPush(o);
+  };
+
   var recH = {
     pointermove: function (e) {
       if (!e.isTrusted || recNova(e)) return;
       var n = performance.now();
+      if (document.pointerLockElement) { // locked: add up movementX / movementY and save them in small steps
+        if (!e.movementX && !e.movementY) return;
+        if (!mc.ax && !mc.ay) mc.at = Math.round(n - mc.t0);
+        mc.ax += e.movementX;
+        mc.ay += e.movementY;
+        if (n - mc.lm >= 8) { mc.lm = n; recFlushMove(); }
+        return;
+      }
       if (n - mc.lm < 25 || (e.clientX === mc.lx && e.clientY === mc.ly)) return;
       mc.lm = n;
       mc.lx = e.clientX;
@@ -4371,6 +4554,7 @@ $('tg-fdark').onchange = function (e) {
     pointerup: function (e) {
       if (!e.isTrusted || recNova(e)) return;
       recPush({ e: 'u', x: Math.round(e.clientX), y: Math.round(e.clientY), b: e.button });
+      recSelLater();
     },
     wheel: function (e) {
       if (!e.isTrusted || recNova(e)) return;
@@ -4384,6 +4568,21 @@ $('tg-fdark').onchange = function (e) {
     keyup: function (e) {
       if (!e.isTrusted || recNova(e)) return;
       recPush({ e: 'ku', c: e.code, k: e.key, kc: e.keyCode, f: recFlags(e) });
+      if (String(e.key).length > 1 || e.ctrlKey || e.metaKey) recSelLater(); // plain typing needs no snapshot
+    },
+    paste: function (e) {
+      if (!e.isTrusted || recNova(e)) return;
+      var t = '';
+      try { t = (e.clipboardData && e.clipboardData.getData('text/plain')) || ''; } catch (x) {}
+      recClip('paste', t.slice(0, 20000));
+    },
+    copy: function (e) {
+      if (!e.isTrusted || recNova(e)) return;
+      recClip('copy');
+    },
+    cut: function (e) {
+      if (!e.isTrusted || recNova(e)) return;
+      recClip('cut');
     }
   };
   var recScroll = function () {
@@ -4407,12 +4606,15 @@ $('tg-fdark').onchange = function (e) {
     mc.t0 = performance.now();
     mc.lm = 0;
     mc.lx = mc.ly = -1;
+    mc.lastSnap = '';
+    mc.ax = mc.ay = 0;
     mc.prev = { hub: hub.style.display, mac: macOvl.style.display, pop: macPop.p.style.display };
     hub.style.display = 'none';
     macOvl.style.display = 'none';
     macPop.p.style.display = 'none';
     Object.keys(recH).forEach(function (t) { window.addEventListener(t, recH[t], { capture: true, passive: true }); });
     window.addEventListener('scroll', recScroll, { passive: true });
+    document.addEventListener('pointerlockchange', recPL);
     recBar.style.display = 'flex';
     recTime.textContent = '0:00';
     mc.iv = setInterval(function () {
@@ -4424,6 +4626,8 @@ $('tg-fdark').onchange = function (e) {
 
   var macRecEnd = function (save) {
     if (!mc.rec) return;
+    recFlushMove();
+    document.removeEventListener('pointerlockchange', recPL);
     mc.rec = 0;
     st.macRec = 0;
     clearInterval(mc.iv);
@@ -4468,7 +4672,7 @@ $('tg-fdark').onchange = function (e) {
     macStopAll();
     if (mc.rec) macRecEnd(0);
   };
-      // ───────────────────────── Side tabs, whole-card toggles, gear buttons, keybind settings ─────────────────────────
+    // ───────────────────────── Side tabs, whole-card toggles, gear buttons, keybind settings ─────────────────────────
   css.textContent +=
     '#novascriptin-hub{width:75vw;height:75vh;min-width:340px;min-height:260px}' +
     '.nova-main{display:flex;flex:1;min-height:0;gap:14px}' +
