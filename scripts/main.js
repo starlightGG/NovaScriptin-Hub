@@ -807,6 +807,7 @@
     if (acFab) acFab.classList.toggle('on', !!v);
     if (v) start();
     else stop();
+    if (typeof syncThrough === 'function') syncThrough();
   };
 
   tgAc.onchange = function (e) {
@@ -4299,12 +4300,26 @@ $('tg-fdark').onchange = function (e) {
     r.keys = {};
   };
 
+  // While a macro or the AutoClicker runs, Nova's windows let clicks pass through to the page underneath
+  var thruStyle = null;
+  var syncThrough = function () {
+    var on = !!st.ac || Object.keys(mrun).length > 0;
+    if (on && !thruStyle) {
+      thruStyle = document.createElement('style');
+      thruStyle.textContent = '.nova-box,.nova-fab,#nova-cfm{pointer-events:none !important}';
+      shadow.appendChild(thruStyle);
+    } else if (!on && thruStyle) {
+      thruStyle.remove();
+      thruStyle = null;
+    }
+  };
   var macStop = function (m, quiet) {
     var r = mrun[m.id];
     if (!r) return;
     r.on = 0;
     clearTimeout(r.tm);
     delete mrun[m.id];
+    syncThrough();
     macRelease(r);
     if (!Object.keys(mrun).length) mcur.style.display = 'none';
     macRender();
@@ -4345,6 +4360,7 @@ $('tg-fdark').onchange = function (e) {
     if (st.ac) setAc(0);
     var r = { on: 1, i: 0, t0: performance.now(), tm: 0, held: {}, keys: {}, downEl: {}, x: 0, y: 0, hover: null };
     mrun[m.id] = r;
+    syncThrough();
     macRender();
     macRun(m, r);
   };
@@ -4686,6 +4702,11 @@ $('tg-fdark').onchange = function (e) {
     macStopAll();
     if (mc.rec) macRecEnd(0);
   };
+  // Esc = emergency stop (the windows can't be clicked while a macro / the AutoClicker runs)
+  gOn(window, 'keydown', function (e) {
+    if (destroyed || !e.isTrusted || e.key !== 'Escape') return;
+    if (st.ac || Object.keys(mrun).length) { setAc(0); macStopAll(); showToast('Stopped.'); }
+  }, true);
     // ───────────────────────── Side tabs, whole-card toggles, gear buttons, keybind settings ─────────────────────────
   css.textContent +=
     '#novascriptin-hub{width:75vw;height:75vh;min-width:340px;min-height:260px}' +
