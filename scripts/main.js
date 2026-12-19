@@ -3972,7 +3972,7 @@ $('tg-fdark').onchange = function (e) {
   var macSave = function () {
     try {
       window.localStorage.setItem(MKEY, JSON.stringify(macros.map(function (m) {
-        return { id: m.id, name: m.name, ev: m.ev, key: m.key, loop: !!m.loop, dur: m.dur };
+        return { id: m.id, name: m.name, ev: m.ev, key: m.key, loop: !!m.loop, speed: m.speed || 1, dur: m.dur };
       })));
     } catch (e) { showToast("Couldn't save macros (storage full or blocked on this site)."); }
   };
@@ -3982,7 +3982,7 @@ $('tg-fdark').onchange = function (e) {
       if (m && typeof m.name === 'string' && Array.isArray(m.ev)) {
         macros.push({
           id: String(m.id || Date.now().toString(36) + Math.random().toString(36).slice(2, 6)),
-          name: m.name, ev: m.ev, key: typeof m.key === 'string' ? m.key : '', loop: !!m.loop, dur: +m.dur || 0
+          name: m.name, ev: m.ev, key: typeof m.key === 'string' ? m.key : '', loop: !!m.loop, speed: +m.speed > 0 ? +m.speed : 1, dur: +m.dur || 0
         });
       }
     });
@@ -4317,7 +4317,7 @@ $('tg-fdark').onchange = function (e) {
     if (!r.on) return;
     while (r.i < m.ev.length) {
       var ev = m.ev[r.i];
-      var wait = ev.t - (performance.now() - r.t0);
+      var wait = ev.t / (m.speed || 1) - (performance.now() - r.t0); // per-macro playback speed
       if (wait > 4) {
         r.tm = setTimeout(function () { macRun(m, r); }, wait);
         return;
@@ -4418,11 +4418,25 @@ $('tg-fdark').onchange = function (e) {
     var row = function (label, node) {
       return el('div', { c: 'nova-col', style: 'margin-bottom:10px' }, [el('label', { t: label }), node]);
     };
+    // Playback speed for this macro only (1 = as recorded)
+    var spL = el('label', { t: 'Playback speed: ' + (m.speed || 1) + 'x' });
+    var spR = el('input', { type: 'range', c: 'nova-rng', min: '0.1', max: '10', step: '0.1', value: String(m.speed || 1) });
+    var spBtn = el('button', { c: 'nova-kbtn', style: 'width:auto;flex:0 0 44px', t: '1x' });
+    var setSpeed = function (v) {
+      m.speed = v;
+      spL.textContent = 'Playback speed: ' + v + 'x';
+      macSave();
+      macRender();
+    };
+    spR.oninput = function () { setSpeed(+spR.value); };
+    spBtn.onclick = function () { spR.value = '1'; setSpeed(1); };
+    var spRow = el('div', { c: 'nova-col', style: 'margin-bottom:10px' }, [spL, el('div', { style: 'display:flex;gap:6px;align-items:center' }, [spR, spBtn])]);
     macPop.body.replaceChildren(
       el('p', { c: 'nova-hint', t: 'Keybind: click the button, then press a key (LShift, RShift, any key) or a mouse button (middle, right, back, forward). Click it again to disable. Works while Macros is switched on.' }),
       row('Name', name),
       row('Set keybind to run', m.item.btn),
       row('Repeat', loop),
+      spRow,
       del
     );
     openPop(macPop, pt);
@@ -4438,7 +4452,7 @@ $('tg-fdark').onchange = function (e) {
       var b = el('button', {
         c: 'nova-kbtn',
         style: 'flex:1;min-width:0;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap',
-        t: (run ? '\u25A0 ' : '\u25B6 ') + m.name + (m.loop ? ' \u21BB' : '') + '  ' + (m.dur / 1000).toFixed(1) + 's'
+        t: (run ? '\u25A0 ' : '\u25B6 ') + m.name + (m.loop ? ' \u21BB' : '') + ((m.speed || 1) !== 1 ? ' \u00D7' + m.speed : '') + '  ' + (m.dur / 1000 / (m.speed || 1)).toFixed(1) + 's'
       });
       if (run) b.classList.add('recording');
       var g = el('button', { c: 'nova-gear', t: '\u2699\uFE0E', title: 'Macro settings' });
@@ -4648,7 +4662,7 @@ $('tg-fdark').onchange = function (e) {
     evs.forEach(function (x) { x.t -= t0; });
     var m = {
       id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
-      name: macName(), ev: evs, key: '', loop: false, dur: evs[evs.length - 1].t
+      name: macName(), ev: evs, key: '', loop: false, speed: 1, dur: evs[evs.length - 1].t
     };
     macros.push(m);
     macAddKey(m);
