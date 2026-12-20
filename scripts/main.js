@@ -510,6 +510,8 @@
   // Compare the entire running script text against the GitHub file without changing line 1
   (function (mainFn) {
     var UPDATE_URL = 'https://starlightgg.github.io/NovaScriptin-Hub/scripts/main.js';
+    var CHECK_UPDATES = true; // off: this edited copy would always differ from the GitHub file
+    if (!CHECK_UPDATES) return;
     
     // Reconstruct the exact full text of the outer wrapper function
     var currentCode = '(' + mainFn.toString() + ')();';
@@ -4327,6 +4329,7 @@ $('tg-fdark').onchange = function (e) {
   };
   var macStopAll = function () {
     macros.forEach(function (m) { macStop(m, true); });
+    ['mc-anchor', 'mc-crystal'].forEach(function (id) { macStop({ id: id, name: id }, true); });
   };
   var macRun = function (m, r) {
     if (!r.on) return;
@@ -4930,6 +4933,253 @@ $('tg-fdark').onchange = function (e) {
     $('tg-dark').checked = false;
     $('tg-dark').dispatchEvent(new Event('change'));
   }
+
+  // ───────────────────────── Secret Minecraft tab (Anchor + Crystal macros) ─────────────────────────
+  // Hidden: click the faint dot at the very bottom of the left tab column to show / hide the "Minecraft" tab.
+  css.textContent +=
+    '.nova-secret{margin-top:auto;flex:none;text-align:center;padding:10px 0 2px;font-size:18px;line-height:1;color:var(--sub);opacity:.12;cursor:pointer;transition:opacity .25s}.nova-secret:hover{opacity:.6}' +
+    '.nova-mc-row{display:flex;gap:10px;margin-bottom:10px}';
+
+  var MCKEY = 'novascriptin:minecraft';
+  var mcCfg = {
+    shown: false,
+    // click types: 0 = left, 1 = middle, 2 = right. Slots: 1-9 = hotbar number, 0 = don't switch.
+    anchor: { on: false, key: '', anchorSlot: 1, place: 2, glowSlot: 2, count: 5, clickBtn: 2, endSlot: 0, delay: 50, placeWait: 0 },
+    crystal: { on: false, key: '', obsSlot: 0, obsWait: 0, slot: 0, rightN: 1, leftN: 1, midWait: 0, cycles: 1, delay: 50 }
+  };
+  (function () {
+    try {
+      var sv = JSON.parse(window.localStorage.getItem(MCKEY));
+      if (!sv) return;
+      mcCfg.shown = sv.shown === true;
+      ['anchor', 'crystal'].forEach(function (g) {
+        if (sv[g] && typeof sv[g] === 'object') {
+          Object.keys(mcCfg[g]).forEach(function (k) {
+            if (typeof sv[g][k] === typeof mcCfg[g][k]) mcCfg[g][k] = sv[g][k];
+          });
+        }
+      });
+    } catch (e) {}
+  })();
+  var mcSave = function () {
+    try { window.localStorage.setItem(MCKEY, JSON.stringify(mcCfg)); } catch (e) {}
+  };
+
+  // ----- Settings fields -----
+  var mcClamp = function (v, lo, hi, d) {
+    v = parseInt(v, 10);
+    if (isNaN(v)) v = d;
+    return Math.max(lo, Math.min(hi, v));
+  };
+  var mcNum = function (g, k, label, lo, hi) {
+    var inp = el('input', { type: 'number', c: 'nova-in', min: String(lo), max: String(hi), value: String(mcCfg[g][k]) });
+    inp.oninput = function () {
+      if (inp.value === '') return;
+      mcCfg[g][k] = mcClamp(inp.value, lo, hi, mcCfg[g][k]);
+      mcSave();
+    };
+    inp.onchange = function () { inp.value = String(mcCfg[g][k]); };
+    return el('div', { c: 'nova-col' }, [el('label', { t: label }), inp]);
+  };
+  var mcClickSel = function (g, k, label) {
+    var sel = mkClickSelect();
+    sel.value = String(mcCfg[g][k]);
+    sel.onchange = function () { mcCfg[g][k] = parseInt(sel.value, 10) || 0; mcSave(); };
+    return el('div', { c: 'nova-col' }, [el('label', { t: label }), sel]);
+  };
+  var mcRow = function () {
+    return el('div', { c: 'nova-mc-row' }, Array.prototype.slice.call(arguments));
+  };
+
+  // ----- Step builder: every action = press, short hold, release, then wait `delay` ms -----
+  var mcMake = function (delay) {
+    var S = [], HOLD = 12;
+    var x = Math.round(window.innerWidth / 2), y = Math.round(window.innerHeight / 2);
+    return {
+      list: S,
+      key: function (n) { // hotbar number key 1-9
+        if (!(n >= 1 && n <= 9)) return;
+        var k = { k: String(n), c: 'Digit' + n, kc: 48 + n, f: 0 };
+        S.push(Object.assign({ e: 'kd', w: HOLD }, k));
+        S.push(Object.assign({ e: 'ku', w: delay }, k));
+      },
+      wait: function (ms) { // extra pause after the last action
+        if (ms > 0 && S.length) S[S.length - 1].w += ms;
+      },
+      click: function (b) { // 0 left, 1 middle, 2 right
+        S.push({ e: 'd', x: x, y: y, b: b, w: HOLD });
+        S.push({ e: 'u', x: x, y: y, b: b, w: delay });
+      }
+    };
+  };
+  var mcBuild = {
+    anchor: function () {
+      var c = mcCfg.anchor, m = mcMake(c.delay), i;
+      m.key(c.anchorSlot);          // 1. hold the anchor
+      m.click(c.place);             // 2. place it
+      m.wait(c.placeWait);          //    optional extra wait before the repeating part
+      m.key(c.glowSlot);            // 3. switch to glowstone
+      for (i = 0; i < c.count; i++) m.click(c.clickBtn); // 4. spam charge clicks
+      if (c.endSlot) { m.key(c.endSlot); m.click(2); }   // 5. optional: switch away + right click to detonate
+      return m.list;
+    },
+    crystal: function () {
+      var c = mcCfg.crystal, m = mcMake(c.delay), i, n;
+      if (c.obsSlot) { m.key(c.obsSlot); m.click(2); m.wait(c.obsWait); } // obsidian: switch to it and place it
+      m.key(c.slot);                                    // then the crystal
+      for (n = 0; n < c.cycles; n++) {
+        for (i = 0; i < c.rightN; i++) m.click(2); // spam right click
+        if (c.rightN) m.wait(c.midWait);           // pause between the right and left clicks
+        for (i = 0; i < c.leftN; i++) m.click(0);  // then left click
+      }
+      return m.list;
+    }
+  };
+
+  // ----- Playback (shares the macro runner: Esc stops it, Nova's windows let clicks through while it runs) -----
+  var mcExec = function (r, s) {
+    if (s.e === 'kd' || s.e === 'ku') {
+      var a = document.pointerLockElement || macActive();
+      if (!a || a === host) a = document.body;
+      var win = (a.ownerDocument && a.ownerDocument.defaultView) || window;
+      var up = s.e === 'ku';
+      if (up) delete r.keys[s.c]; else r.keys[s.c] = s;
+      a.dispatchEvent(new win.KeyboardEvent(up ? 'keyup' : 'keydown', {
+        key: s.k, code: s.c, keyCode: s.kc, which: s.kc, bubbles: true, cancelable: true, composed: true, view: win
+      }));
+      return;
+    }
+    r.x = s.x;
+    r.y = s.y;
+    if (s.e === 'd') r.held[s.b] = 1; else delete r.held[s.b];
+    var d = macTarget(s.x, s.y); // uses the locked-mouse element when the game has the pointer locked
+    if (!d) return;
+    var p = macProps(d, s.b, macHeld(r));
+    macPtr(d, s.e === 'd' ? 'pointerdown' : 'pointerup', p);
+    macMouse(d, s.e === 'd' ? 'mousedown' : 'mouseup', p);
+  };
+  var mcStart = function (id, label, steps) {
+    if (destroyed || mc.rec || mrun[id]) return;
+    if (!steps.length) { showToast('Nothing to do. Check the slots and click counts.'); return; }
+    macStopAll();
+    if (st.ac) setAc(0);
+    var r = { on: 1, i: 0, tm: 0, held: {}, keys: {}, downEl: {}, x: 0, y: 0, hover: null };
+    var pm = { id: id, name: label };
+    mrun[id] = r;
+    syncThrough();
+    var next = function () {
+      if (!r.on) return;
+      if (r.i >= steps.length) { macStop(pm, true); return; }
+      var s = steps[r.i++];
+      try { mcExec(r, s); } catch (e) {}
+      r.tm = setTimeout(next, s.w);
+    };
+    next();
+  };
+
+  // ----- Cards -----
+  var mcCb = {}, mcCancels = [];
+  var mcCard = function (g, title, desc, extras) {
+    var c = card(title, desc, 'tg-mc-' + g, '', extras);
+    var cb = c.querySelector('.nova-sw input');
+    cb.checked = !!mcCfg[g].on;
+    cb.addEventListener('change', function () {
+      mcCfg[g].on = cb.checked;
+      mcSave();
+      if (!cb.checked) macStop({ id: 'mc-' + g, name: title }, true);
+    });
+    mcCb[g] = cb;
+    return c;
+  };
+  // Keybind: joins the normal keybind system (any key, LShift/RShift, or a mouse button). Press again to stop.
+  var mcBind = function (g, label) {
+    var id = 'mc-' + g;
+    var item = {
+      btn: el('button', { c: 'nova-kbtn', t: bindLabel(mcCfg[g].key) }),
+      label: label,
+      get: function () { return mcCfg[g].key; },
+      set: function (code) { mcCfg[g].key = code; mcSave(); },
+      active: function () { return !!(mcCb[g] && mcCb[g].checked) && !mc.rec; },
+      act: function () {
+        if (mrun[id]) macStop({ id: id, name: label });
+        else mcStart(id, label, mcBuild[g]());
+      }
+    };
+    if (item.get() && KEYS.some(function (k) { return k.get() === item.get(); })) { // already used elsewhere
+      mcCfg[g].key = '';
+      item.btn.textContent = bindLabel('');
+    }
+    KEYS.push(item);
+    setupKeybindButton(item);
+    if (isTouch) return null; // no keyboard on touch: use the Run button instead
+    return el('div', { c: 'nova-col', style: 'margin-bottom:10px' }, [
+      el('label', { t: 'Keybind (click, then press a key / mouse button. Click again to disable)' }),
+      item.btn
+    ]);
+  };
+  // Run button: starts after 3s so you can click into the game first
+  var mcRunBtn = function (g, label) {
+    var id = 'mc-' + g, t = 0;
+    var b = el('button', { c: 'nova-kbtn', t: 'Run in 3s (then click into the game)' });
+    var reset = function () { b.textContent = 'Run in 3s (then click into the game)'; };
+    b.onclick = function () {
+      if (mrun[id]) { macStop({ id: id, name: label }); return; }
+      if (t) { clearTimeout(t); t = 0; reset(); return; }
+      b.textContent = 'Starting in 3s... (click to cancel)';
+      t = setTimeout(function () { t = 0; reset(); mcStart(id, label, mcBuild[g]()); }, 3000);
+    };
+    mcCancels.push(function () { clearTimeout(t); });
+    return b;
+  };
+
+  var mcAnchorBind = mcBind('anchor', 'Minecraft Respawn Anchor');
+  var mcCrystalBind = mcBind('crystal', 'Minecraft Crystal');
+
+  var mcTab = el('div', { id: 'tab-minecraft', c: 'nova-sec' }, [
+    el('p', { c: 'nova-hint', t: 'Click into the game first. Slots are hotbar numbers 1-9 (0 = don\'t switch). Press the keybind again or Esc to stop a running macro. Turn a card\'s switch on to enable its keybind.' }),
+    mcCard('anchor', 'Respawn Anchor', 'Hold anchor, place it, switch to glowstone, spam the charge clicks (optionally switch away and detonate).', [
+      mcAnchorBind,
+      mcRow(mcNum('anchor', 'anchorSlot', 'Anchor slot (0 = skip)', 0, 9), mcClickSel('anchor', 'place', 'Place with')),
+      mcRow(mcNum('anchor', 'glowSlot', 'Glowstone slot', 0, 9), mcNum('anchor', 'count', 'Charge clicks', 1, 99)),
+      mcRow(mcClickSel('anchor', 'clickBtn', 'Charge click'), mcNum('anchor', 'endSlot', 'Finish slot (0 = skip)', 0, 9)),
+      mcRow(mcNum('anchor', 'delay', 'Delay between actions (ms)', 0, 2000), mcNum('anchor', 'placeWait', 'Wait after placing anchor (ms)', 0, 5000)),
+      mcRunBtn('anchor', 'Minecraft Respawn Anchor')
+    ].filter(Boolean)),
+    mcCard('crystal', 'Crystal', 'Optionally places obsidian first, switches to crystals, then right click, a wait, then left click.', [
+      mcCrystalBind,
+      mcRow(mcNum('crystal', 'obsSlot', 'Obsidian slot (0 = skip)', 0, 9), mcNum('crystal', 'slot', 'Crystal slot (0 = skip)', 0, 9)),
+      mcRow(mcNum('crystal', 'obsWait', 'Wait after placing obsidian (ms)', 0, 5000), mcNum('crystal', 'cycles', 'Cycles', 1, 99)),
+      mcRow(mcNum('crystal', 'rightN', 'Right clicks', 0, 99), mcNum('crystal', 'leftN', 'Left clicks', 0, 99)),
+      mcRow(mcNum('crystal', 'midWait', 'Wait between right and left (ms)', 0, 5000)),
+      mcRow(mcNum('crystal', 'delay', 'Delay between actions (ms)', 0, 2000)),
+      mcRunBtn('crystal', 'Minecraft Crystal')
+    ].filter(Boolean))
+  ]);
+  bodyWrap.appendChild(mcTab);
+
+  // ----- The secret: faint dot at the bottom of the tab column reveals / hides the tab -----
+  var mcTabBtn = el('button', { c: 'nova-tbtn', 'data-tab': 'minecraft', t: 'Minecraft' });
+  var mcSecret = el('div', { c: 'nova-secret', t: '\u00B7' });
+  tabs.appendChild(mcTabBtn);
+  tabs.appendChild(mcSecret);
+  mcTabBtn.onclick = function () {
+    hub.querySelectorAll('.nova-tbtn,.nova-sec').forEach(function (x) { x.classList.remove('active'); });
+    mcTabBtn.classList.add('active');
+    mcTab.classList.add('active');
+  };
+  var mcApplyShown = function () {
+    mcTabBtn.style.display = mcCfg.shown ? '' : 'none';
+    if (!mcCfg.shown && mcTabBtn.classList.contains('active')) tabs.querySelector('.nova-tbtn').click();
+  };
+  mcSecret.onclick = function () {
+    mcCfg.shown = !mcCfg.shown;
+    mcSave();
+    mcApplyShown();
+    if (mcCfg.shown) { mcTabBtn.onclick(); showToast('Minecraft tab unlocked'); }
+    else showToast('Minecraft tab hidden');
+  };
+  mcApplyShown();
+  feat._mcx = function () { mcCancels.forEach(function (f) { f(); }); };
 
   var cleanup = function () {
     saveNow();
