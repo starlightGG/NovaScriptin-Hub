@@ -482,9 +482,12 @@
   // Every permanent document/window listener goes through gOn so destroying the UI can remove them all
   var destroyed = 0;
   var globalL = [];
+  var early = {}; // Nova's window-capture key/mouse handlers, also attached inside iframes (see hookFrames)
+  var EARLY_RE = /^(keydown|keyup|keypress|mousedown|mouseup|pointerdown|pointerup|auxclick|contextmenu)$/;
   var gOn = function (t, type, fn, o) {
     t.addEventListener(type, fn, o);
     globalL.push([t, type, fn, o]);
+    if (t === window && (o === true || (o && o.capture)) && EARLY_RE.test(type)) (early[type] = early[type] || []).push(fn);
   };
 
   var isTouch = !!(window.matchMedia && window.matchMedia('(pointer:coarse)').matches);
@@ -1755,6 +1758,9 @@
 
   var typingInPage = function () {
     var a = document.activeElement;
+    for (var i = 0; i < 6 && a && a.tagName === 'IFRAME'; i++) { // typing inside an iframe counts too
+      try { a = a.contentDocument && a.contentDocument.activeElement; } catch (e) { break; }
+    }
     return !!(a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable));
   };
 
@@ -5180,6 +5186,39 @@ $('tg-fdark').onchange = function (e) {
   };
   mcApplyShown();
   feat._mcx = function () { mcCancels.forEach(function (f) { f(); }); };
+
+  // ───────────────────────── Keybinds inside iframes (reader sites) ─────────────────────────
+  // Key presses inside an iframe never reach the top page, so a keybind pressed while the reader has focus
+  // used to do nothing. Nova's own handlers are now attached inside every same-origin iframe too.
+  // (Other-site iframes can't be reached: the browser hides their keyboard events from the page.)
+  var frameWins = new WeakSet();
+  var hookFrames = function (doc, depth) {
+    if (destroyed || depth > 5) return;
+    var list;
+    try { list = doc.querySelectorAll('iframe,frame'); } catch (e) { return; }
+    Array.prototype.forEach.call(list, function (fr) {
+      var fw = null, fd = null;
+      try { fw = fr.contentWindow; fd = fr.contentDocument; } catch (e) {}
+      if (!fw || !fd) return; // cross-origin: not reachable
+      if (!frameWins.has(fw)) {
+        frameWins.add(fw);
+        Object.keys(early).forEach(function (type) {
+          early[type].forEach(function (fn) {
+            try { fw.addEventListener(type, fn, true); globalL.push([fw, type, fn, true]); } catch (e) {}
+          });
+        });
+      }
+      hookFrames(fd, depth + 1);
+    });
+  };
+  var frameIv = setInterval(function () { hookFrames(document, 0); }, 1200);
+  var frameObs = null;
+  try {
+    frameObs = new MutationObserver(function () { hookFrames(document, 0); });
+    frameObs.observe(document.documentElement, { childList: true, subtree: true });
+  } catch (e) {}
+  hookFrames(document, 0);
+  feat._frames = function () { clearInterval(frameIv); if (frameObs) frameObs.disconnect(); };
 
   var cleanup = function () {
     saveNow();
