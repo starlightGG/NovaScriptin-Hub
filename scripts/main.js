@@ -5144,8 +5144,10 @@ $('tg-fdark').onchange = function (e) {
     mcCard('anchor', 'Respawn Anchor', 'Hold anchor, place it, place glowstone, then obsidian (optionally switch away and detonate).', [
       mcAnchorBind,
       mcRow(mcNum('anchor', 'anchorSlot', 'Anchor slot (0 = skip)', 0, 9), mcClickSel('anchor', 'place', 'Place with')),
+      mcRow(mcNum('anchor', 'delay', 'Delay between actions (ms)', 0, 2000), mcNum('anchor', 'placeWait', 'Wait after placing anchor (ms)', 0, 5000)),
       mcRow(mcNum('anchor', 'glowSlot', 'Glowstone slot', 0, 9), mcNum('anchor', 'count', 'Charge clicks', 1, 99)),
       mcRow(mcNum('anchor', 'obsSlot', 'Obsidian slot (0 = skip)', 0, 9), mcNum('anchor', 'obsCount', 'Obsidian to place', 1, 99)),
+
     ].filter(Boolean)),
     mcCard('crystal', 'Crystal', 'Optionally places obsidian first, switches to crystals, then right click, a wait, then left click.', [
       mcCrystalBind,
