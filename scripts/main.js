@@ -4951,8 +4951,9 @@ $('tg-fdark').onchange = function (e) {
     shown: false,
     // click types: 0 = left, 1 = middle, 2 = right. Slots: 1-9 = hotbar number, 0 = don't switch.
     anchor: { on: false, key: '', anchorSlot: 1, place: 2, glowSlot: 2, count: 5, clickBtn: 2, endSlot: 0, delay: 50, placeWait: 0 },
-    crystal: { on: false, key: '', obsSlot: 0, obsWait: 0, slot: 0, rightN: 1, leftN: 1, midWait: 0, cycles: 1, delay: 50 }
-  };
+    crystal: { on: false, key: '', obsSlot: 0, obsWait: 0, slot: 0, rightN: 1, leftN: 1, midWait: 0, cycles: 1, delay: 50 },
+    totem: { on: false, key: 'KeyE', slot: 1, delay: 50, switchWait: 0 }
+    };
   (function () {
     try {
       var sv = JSON.parse(window.localStorage.getItem(MCKEY));
@@ -5038,6 +5039,15 @@ $('tg-fdark').onchange = function (e) {
         if (c.rightN) m.wait(c.midWait);           // pause between the right and left clicks
         for (i = 0; i < c.leftN; i++) m.click(0);  // then left click
       }
+      return m.list;
+    },
+    totem: function () {
+      var c = mcCfg.totem, m = mcMake(c.delay);
+      m.key(c.slot);          // 1. switch to the totem slot (0 = skip)
+      m.wait(c.switchWait);   // 2. optional extra wait
+      var e = { k: 'e', c: 'KeyE', kc: 69, f: 0 }; // 3. press E (locked)
+      m.list.push(Object.assign({ e: 'kd', w: 12 }, e));
+      m.list.push(Object.assign({ e: 'ku', w: c.delay }, e));
       return m.list;
     }
   };
@@ -5140,7 +5150,7 @@ $('tg-fdark').onchange = function (e) {
 
   var mcAnchorBind = mcBind('anchor', 'Minecraft Respawn Anchor');
   var mcCrystalBind = mcBind('crystal', 'Minecraft Crystal');
-
+  var mcTotemBind = mcBind('totem', 'Minecraft Auto Totem');
   var mcTab = el('div', { id: 'tab-minecraft', c: 'nova-sec' }, [
     el('p', { c: 'nova-hint', t: 'Click into the game first. Slots are hotbar numbers 1-9 (0 = don\'t switch). Press the keybind again or Esc to stop a running macro. Turn a card\'s switch on to enable its keybind.' }),
     mcCard('anchor', 'Respawn Anchor', 'Hold anchor, place it, switch to glowstone, spam the charge clicks (optionally switch away and detonate).', [
@@ -5159,6 +5169,12 @@ $('tg-fdark').onchange = function (e) {
       mcRow(mcNum('crystal', 'midWait', 'Wait between right and left (ms)', 0, 5000)),
       mcRow(mcNum('crystal', 'delay', 'Delay between actions (ms)', 0, 2000)),
       mcRunBtn('crystal', 'Minecraft Crystal')
+    ].filter(Boolean)),
+      mcCard('totem', 'Auto Totem', 'Switches to your totem slot, then presses E for the game.', [
+      mcTotemBind,
+      mcRow(mcNum('totem', 'slot', 'Totem slot (0 = skip)', 0, 9), mcNum('totem', 'delay', 'Delay between actions (ms)', 0, 2000)),
+      mcRow(mcNum('totem', 'switchWait', 'Wait after switching (ms)', 0, 5000)),
+      mcRunBtn('totem', 'Minecraft Auto Totem')
     ].filter(Boolean))
   ]);
   bodyWrap.appendChild(mcTab);
