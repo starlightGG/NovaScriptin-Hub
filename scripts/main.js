@@ -4952,9 +4952,9 @@ $('tg-fdark').onchange = function (e) {
     // click types: 0 = left, 1 = middle, 2 = right. Slots: 1-9 = hotbar number, 0 = don't switch.
     anchor: { on: false, key: '', anchorSlot: 1, place: 2, glowSlot: 2, count: 5, clickBtn: 2, endSlot: 0, delay: 50, placeWait: 0 },
     crystal: { on: false, key: '', obsSlot: 0, obsWait: 0, slot: 0, rightN: 1, leftN: 1, midWait: 0, cycles: 1, delay: 50 },
-    totem: { on: false, key: 'KeyE', slot: 1, delay: 50, switchWait: 0 }
+    totem: { on: false, slot: 1, delay: 50, switchWait: 100 }  
     };
-  (function () {
+    (function () {
     try {
       var sv = JSON.parse(window.localStorage.getItem(MCKEY));
       if (!sv) return;
@@ -5041,11 +5041,14 @@ $('tg-fdark').onchange = function (e) {
       }
       return m.list;
     },
-    totem: function () {
+    totem: function () { // only switch to the totem slot
       var c = mcCfg.totem, m = mcMake(c.delay);
-      m.key(c.slot);          // 1. switch to the totem slot (0 = skip)
-      m.wait(c.switchWait);   // 2. optional extra wait
-      var e = { k: 'e', c: 'KeyE', kc: 69, f: 0 }; // 3. press E (locked)
+      m.key(c.slot);
+      return m.list;
+    },
+    totemClose: function () { // only press E to close the inventory
+      var c = mcCfg.totem, m = mcMake(c.delay);
+      var e = { k: 'e', c: 'KeyE', kc: 69, f: 0 };
       m.list.push(Object.assign({ e: 'kd', w: 12 }, e));
       m.list.push(Object.assign({ e: 'ku', w: c.delay }, e));
       return m.list;
@@ -5170,15 +5173,42 @@ $('tg-fdark').onchange = function (e) {
       mcRow(mcNum('crystal', 'delay', 'Delay between actions (ms)', 0, 2000)),
       mcRunBtn('crystal', 'Minecraft Crystal')
     ].filter(Boolean)),
-      mcCard('totem', 'Auto Totem', 'Switches to your totem slot, then presses E for the game.', [
-      mcTotemBind,
-      mcRow(mcNum('totem', 'slot', 'Totem slot (0 = skip)', 0, 9), mcNum('totem', 'delay', 'Delay between actions (ms)', 0, 2000)),
-      mcRow(mcNum('totem', 'switchWait', 'Wait after switching (ms)', 0, 5000)),
+    mcCard('totem', 'Auto Totem', 'Press E: switches to your totem slot. Press E again: nothing. Repeats. Switch on to arm it.', [
+      mcRow(mcNum('totem', 'slot', 'Totem slot (0 = skip)', 0, 9), mcNum('totem', 'switchWait', 'Wait after your E (ms)', 0, 5000)),
+      mcRow(mcNum('totem', 'delay', 'Delay between actions (ms)', 0, 2000)),
       mcRunBtn('totem', 'Minecraft Auto Totem')
     ].filter(Boolean))
   ]);
   bodyWrap.appendChild(mcTab);
-
+  var tt = { next: true }; // true = next E switches to totem, false = next E does nothing
+  mcCb.totem.addEventListener('change', function () { tt.next = true; });
+  gOn(window, 'keydown', function (e) {
+    if (destroyed || !e.isTrusted || e.repeat || e.code !== 'KeyE') return;
+    if (!mcCfg.totem.on || mc.rec || inNovaField() || typingInPage()) return;
+    var doSwitch = tt.next;
+    tt.next = !tt.next;
+    if (!doSwitch) return;
+    setTimeout(function () {
+      if (destroyed || !mcCfg.totem.on) return;
+      mcStart('mc-totem', 'Minecraft Auto Totem', mcBuild.totem());
+    }, mcCfg.totem.switchWait);
+  }, true);
+  gOn(window, 'mousedown', function (e) {
+    if (destroyed || !e.isTrusted || !mcCfg.totem.on || mc.rec) return;
+    if (e.target === host || (e.composedPath && e.composedPath().indexOf(host) > -1)) return;
+    var c = mcCfg.totem;
+    if (e.button !== c.clickBtn) return;
+    if (++tt.n >= (tt.open ? c.closeClicks : c.openClicks)) {
+      tt.n = 0;
+      tt.open = !tt.open;
+      ttRun(tt.open ? 'totem' : 'totemClose');
+    }
+  }, true);
+  // If you close the inventory yourself with E, go back to the start
+  gOn(window, 'keydown', function (e) {
+    if (destroyed || !e.isTrusted || e.repeat || !mcCfg.totem.on || mc.rec || inNovaField()) return;
+    if (tt.open && e.code === 'KeyE') ttReset();
+  }, true);
   // ----- The secret: faint dot at the bottom of the tab column reveals / hides the tab -----
   var mcTabBtn = el('button', { c: 'nova-tbtn', 'data-tab': 'minecraft', t: 'Minecraft' });
   var mcSecret = el('div', { c: 'nova-secret', t: '\u00B7' });
