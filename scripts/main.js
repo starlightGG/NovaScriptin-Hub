@@ -482,12 +482,9 @@
   // Every permanent document/window listener goes through gOn so destroying the UI can remove them all
   var destroyed = 0;
   var globalL = [];
-  var early = {}; // Nova's window-capture key/mouse handlers, also attached inside iframes (see hookFrames)
-  var EARLY_RE = /^(keydown|keyup|keypress|mousedown|mouseup|pointerdown|pointerup|auxclick|contextmenu)$/;
   var gOn = function (t, type, fn, o) {
     t.addEventListener(type, fn, o);
     globalL.push([t, type, fn, o]);
-    if (t === window && (o === true || (o && o.capture)) && EARLY_RE.test(type)) (early[type] = early[type] || []).push(fn);
   };
 
   var isTouch = !!(window.matchMedia && window.matchMedia('(pointer:coarse)').matches);
@@ -1758,9 +1755,6 @@
 
   var typingInPage = function () {
     var a = document.activeElement;
-    for (var i = 0; i < 6 && a && a.tagName === 'IFRAME'; i++) { // typing inside an iframe counts too
-      try { a = a.contentDocument && a.contentDocument.activeElement; } catch (e) { break; }
-    }
     return !!(a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable));
   };
 
@@ -4951,10 +4945,9 @@ $('tg-fdark').onchange = function (e) {
     shown: false,
     // click types: 0 = left, 1 = middle, 2 = right. Slots: 1-9 = hotbar number, 0 = don't switch.
     anchor: { on: false, key: '', anchorSlot: 1, place: 2, glowSlot: 2, count: 5, clickBtn: 2, endSlot: 0, delay: 50, placeWait: 0 },
-    crystal: { on: false, key: '', obsSlot: 0, obsWait: 0, slot: 0, rightN: 1, leftN: 1, midWait: 0, cycles: 1, delay: 50 },
-    totem: { on: false, slot: 1, delay: 50, switchWait: 100 }  
-    };
-    (function () {
+    crystal: { on: false, key: '', obsSlot: 0, obsWait: 0, slot: 0, rightN: 1, leftN: 1, midWait: 0, cycles: 1, delay: 50 }
+  };
+  (function () {
     try {
       var sv = JSON.parse(window.localStorage.getItem(MCKEY));
       if (!sv) return;
@@ -5039,18 +5032,6 @@ $('tg-fdark').onchange = function (e) {
         if (c.rightN) m.wait(c.midWait);           // pause between the right and left clicks
         for (i = 0; i < c.leftN; i++) m.click(0);  // then left click
       }
-      return m.list;
-    },
-    totem: function () { // only switch to the totem slot
-      var c = mcCfg.totem, m = mcMake(c.delay);
-      m.key(c.slot);
-      return m.list;
-    },
-    totemClose: function () { // only press E to close the inventory
-      var c = mcCfg.totem, m = mcMake(c.delay);
-      var e = { k: 'e', c: 'KeyE', kc: 69, f: 0 };
-      m.list.push(Object.assign({ e: 'kd', w: 12 }, e));
-      m.list.push(Object.assign({ e: 'ku', w: c.delay }, e));
       return m.list;
     }
   };
@@ -5153,7 +5134,7 @@ $('tg-fdark').onchange = function (e) {
 
   var mcAnchorBind = mcBind('anchor', 'Minecraft Respawn Anchor');
   var mcCrystalBind = mcBind('crystal', 'Minecraft Crystal');
-  var mcTotemBind = mcBind('totem', 'Minecraft Auto Totem');
+
   var mcTab = el('div', { id: 'tab-minecraft', c: 'nova-sec' }, [
     el('p', { c: 'nova-hint', t: 'Click into the game first. Slots are hotbar numbers 1-9 (0 = don\'t switch). Press the keybind again or Esc to stop a running macro. Turn a card\'s switch on to enable its keybind.' }),
     mcCard('anchor', 'Respawn Anchor', 'Hold anchor, place it, switch to glowstone, spam the charge clicks (optionally switch away and detonate).', [
@@ -5172,43 +5153,10 @@ $('tg-fdark').onchange = function (e) {
       mcRow(mcNum('crystal', 'midWait', 'Wait between right and left (ms)', 0, 5000)),
       mcRow(mcNum('crystal', 'delay', 'Delay between actions (ms)', 0, 2000)),
       mcRunBtn('crystal', 'Minecraft Crystal')
-    ].filter(Boolean)),
-    mcCard('totem', 'Auto Totem', 'Press E: switches to your totem slot. Press E again: nothing. Repeats. Switch on to arm it.', [
-      mcRow(mcNum('totem', 'slot', 'Totem slot (0 = skip)', 0, 9), mcNum('totem', 'switchWait', 'Wait after your E (ms)', 0, 5000)),
-      mcRow(mcNum('totem', 'delay', 'Delay between actions (ms)', 0, 2000)),
-      mcRunBtn('totem', 'Minecraft Auto Totem')
     ].filter(Boolean))
   ]);
   bodyWrap.appendChild(mcTab);
-  var tt = { next: true }; // true = next E switches to totem, false = next E does nothing
-  mcCb.totem.addEventListener('change', function () { tt.next = true; });
-  gOn(window, 'keydown', function (e) {
-    if (destroyed || !e.isTrusted || e.repeat || e.code !== 'KeyE') return;
-    if (!mcCfg.totem.on || mc.rec || inNovaField() || typingInPage()) return;
-    var doSwitch = tt.next;
-    tt.next = !tt.next;
-    if (!doSwitch) return;
-    setTimeout(function () {
-      if (destroyed || !mcCfg.totem.on) return;
-      mcStart('mc-totem', 'Minecraft Auto Totem', mcBuild.totem());
-    }, mcCfg.totem.switchWait);
-  }, true);
-  gOn(window, 'mousedown', function (e) {
-    if (destroyed || !e.isTrusted || !mcCfg.totem.on || mc.rec) return;
-    if (e.target === host || (e.composedPath && e.composedPath().indexOf(host) > -1)) return;
-    var c = mcCfg.totem;
-    if (e.button !== c.clickBtn) return;
-    if (++tt.n >= (tt.open ? c.closeClicks : c.openClicks)) {
-      tt.n = 0;
-      tt.open = !tt.open;
-      ttRun(tt.open ? 'totem' : 'totemClose');
-    }
-  }, true);
-  // If you close the inventory yourself with E, go back to the start
-  gOn(window, 'keydown', function (e) {
-    if (destroyed || !e.isTrusted || e.repeat || !mcCfg.totem.on || mc.rec || inNovaField()) return;
-    if (tt.open && e.code === 'KeyE') ttReset();
-  }, true);
+
   // ----- The secret: faint dot at the bottom of the tab column reveals / hides the tab -----
   var mcTabBtn = el('button', { c: 'nova-tbtn', 'data-tab': 'minecraft', t: 'Minecraft' });
   var mcSecret = el('div', { c: 'nova-secret', t: '\u00B7' });
@@ -5232,39 +5180,6 @@ $('tg-fdark').onchange = function (e) {
   };
   mcApplyShown();
   feat._mcx = function () { mcCancels.forEach(function (f) { f(); }); };
-
-  // ───────────────────────── Keybinds inside iframes (reader sites) ─────────────────────────
-  // Key presses inside an iframe never reach the top page, so a keybind pressed while the reader has focus
-  // used to do nothing. Nova's own handlers are now attached inside every same-origin iframe too.
-  // (Other-site iframes can't be reached: the browser hides their keyboard events from the page.)
-  var frameWins = new WeakSet();
-  var hookFrames = function (doc, depth) {
-    if (destroyed || depth > 5) return;
-    var list;
-    try { list = doc.querySelectorAll('iframe,frame'); } catch (e) { return; }
-    Array.prototype.forEach.call(list, function (fr) {
-      var fw = null, fd = null;
-      try { fw = fr.contentWindow; fd = fr.contentDocument; } catch (e) {}
-      if (!fw || !fd) return; // cross-origin: not reachable
-      if (!frameWins.has(fw)) {
-        frameWins.add(fw);
-        Object.keys(early).forEach(function (type) {
-          early[type].forEach(function (fn) {
-            try { fw.addEventListener(type, fn, true); globalL.push([fw, type, fn, true]); } catch (e) {}
-          });
-        });
-      }
-      hookFrames(fd, depth + 1);
-    });
-  };
-  var frameIv = setInterval(function () { hookFrames(document, 0); }, 1200);
-  var frameObs = null;
-  try {
-    frameObs = new MutationObserver(function () { hookFrames(document, 0); });
-    frameObs.observe(document.documentElement, { childList: true, subtree: true });
-  } catch (e) {}
-  hookFrames(document, 0);
-  feat._frames = function () { clearInterval(frameIv); if (frameObs) frameObs.disconnect(); };
 
   var cleanup = function () {
     saveNow();
