@@ -5150,7 +5150,7 @@ $('tg-fdark').onchange = function (e) {
     mcCard('crystal', 'Crystal', 'Optionally places obsidian first, switches to crystals, then right click, a wait, then left click.', [
       mcCrystalBind,
       mcRow(mcNum('crystal', 'obsSlot', 'Obsidian slot (0 = skip)', 0, 9), mcNum('crystal', 'slot', 'Crystal slot (0 = skip)', 0, 9)),
-      mcRow(mcNum('crystal', 'obsWait', 'Wait after placing obsidian (ms)', 0, 5000), mcNum('crystal', 'cycles', 'Cycles', 1, 99)),
+      mcRow(mcNum('crystal', 'obsWait', 'Wait after placing obsidian (ms)', 0, 5000), mcNum('crystal', 'cycles', 'Cycles', 1, 999)),
       mcRow(mcNum('crystal', 'rightN', 'Right clicks', 0, 99), mcNum('crystal', 'leftN', 'Left clicks', 0, 99)),
       mcRow(mcNum('crystal', 'midWait', 'Wait between right and left (ms)', 0, 5000)),
       mcRow(mcNum('crystal', 'delay', 'Delay between actions (ms)', 0, 2000)),
