@@ -4944,7 +4944,7 @@ $('tg-fdark').onchange = function (e) {
   var mcCfg = {
     shown: false,
     // click types: 0 = left, 1 = middle, 2 = right. Slots: 1-9 = hotbar number, 0 = don't switch.
-    anchor: { on: false, key: '', anchorSlot: 1, place: 2, glowSlot: 2, count: 5, clickBtn: 2, endSlot: 0, delay: 50, placeWait: 0 },
+    anchor: { on: false, key: '', anchorSlot: 1, place: 2, glowSlot: 2, count: 1, obsSlot: 3, obsCount: 1, clickBtn: 2, endSlot: 0, delay: 50, placeWait: 0 },
     crystal: { on: false, key: '', obsSlot: 0, obsWait: 0, slot: 0, rightN: 1, leftN: 1, midWait: 0, cycles: 1, delay: 50 }
   };
   (function () {
@@ -5019,8 +5019,12 @@ $('tg-fdark').onchange = function (e) {
       m.click(c.place);             // 2. place it
       m.wait(c.placeWait);          //    optional extra wait before the repeating part
       m.key(c.glowSlot);            // 3. switch to glowstone
-      for (i = 0; i < c.count; i++) m.click(c.clickBtn); // 4. spam charge clicks
-      if (c.endSlot) { m.key(c.endSlot); m.click(2); }   // 5. optional: switch away + right click to detonate
+      for (i = 0; i < c.count; i++) m.click(c.clickBtn); // 4. place glowstone
+      if (c.obsSlot) {              // 5. then obsidian
+        m.key(c.obsSlot);
+        for (i = 0; i < c.obsCount; i++) m.click(c.place);
+      }
+      if (c.endSlot) { m.key(c.endSlot); m.click(2); }   // 6. optional: switch away + right click to detonate
       return m.list;
     },
     crystal: function () {
@@ -5137,13 +5141,11 @@ $('tg-fdark').onchange = function (e) {
 
   var mcTab = el('div', { id: 'tab-minecraft', c: 'nova-sec' }, [
     el('p', { c: 'nova-hint', t: 'Click into the game first. Slots are hotbar numbers 1-9 (0 = don\'t switch). Press the keybind again or Esc to stop a running macro. Turn a card\'s switch on to enable its keybind.' }),
-    mcCard('anchor', 'Respawn Anchor', 'Hold anchor, place it, switch to glowstone, spam the charge clicks (optionally switch away and detonate).', [
+    mcCard('anchor', 'Respawn Anchor', 'Hold anchor, place it, place glowstone, then obsidian (optionally switch away and detonate).', [
       mcAnchorBind,
       mcRow(mcNum('anchor', 'anchorSlot', 'Anchor slot (0 = skip)', 0, 9), mcClickSel('anchor', 'place', 'Place with')),
       mcRow(mcNum('anchor', 'glowSlot', 'Glowstone slot', 0, 9), mcNum('anchor', 'count', 'Charge clicks', 1, 99)),
-      mcRow(mcClickSel('anchor', 'clickBtn', 'Charge click'), mcNum('anchor', 'endSlot', 'Finish slot (0 = skip)', 0, 9)),
-      mcRow(mcNum('anchor', 'delay', 'Delay between actions (ms)', 0, 2000), mcNum('anchor', 'placeWait', 'Wait after placing anchor (ms)', 0, 5000)),
-      mcRunBtn('anchor', 'Minecraft Respawn Anchor')
+      mcRow(mcNum('anchor', 'obsSlot', 'Obsidian slot (0 = skip)', 0, 9), mcNum('anchor', 'obsCount', 'Obsidian to place', 1, 99)),
     ].filter(Boolean)),
     mcCard('crystal', 'Crystal', 'Optionally places obsidian first, switches to crystals, then right click, a wait, then left click.', [
       mcCrystalBind,
